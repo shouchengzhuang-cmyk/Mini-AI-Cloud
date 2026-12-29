@@ -426,6 +426,8 @@ async def serve(port: int, stop_file: Path | None, cpu_dir: Path | None = None) 
                 port=port,
                 proxy_headers=False,
                 access_log=False,
+                # Bound incomplete HTTP bodies before worker and control-plane teardown.
+                timeout_graceful_shutdown=5,
                 log_level="warning",
                 lifespan="off",
                 ws="none",
