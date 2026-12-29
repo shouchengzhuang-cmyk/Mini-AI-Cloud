@@ -313,7 +313,7 @@ class MiniBridge:
             "trace_id": str(trace.request_id),
         }
         claim = self._active.get(replica_id)
-        started = time.monotonic()
+        started = time.perf_counter()
         completed = asyncio.Event()
         admitted = self._inflight.setdefault(replica_id, set())
 

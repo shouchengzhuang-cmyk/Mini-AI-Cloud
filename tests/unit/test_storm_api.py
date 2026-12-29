@@ -121,6 +121,7 @@ async def test_launch_deduplication_backpressure_and_clean_projection(
     env = first.json()["environment"]
     assert env["web_manifest_sha256"] == hashlib.sha256(b"{}").hexdigest()
     assert len(env["storm_sources_sha256"]) == 64
+    assert env["clock"] == "perf_counter" and env["clock_resolution_ns"] > 0
     assert rid == again.json()["run_id"] and starts == [rid]
     assert "private-row" not in first.text and "user" not in first.json()["config"]["atlas_csv"]
     path = f"{RUNS}/{rid}"
@@ -292,7 +293,7 @@ def test_pause_does_not_inflate_measured_throughput(
     run.started = 10.0
     run.paused_at = 10.1
     run.rows.append(dict(status=200, tokens=4, e2e_ms=300))
-    clock = SimpleNamespace(monotonic=lambda: 12.0)
+    clock = SimpleNamespace(perf_counter=lambda: 12.0)
     monkeypatch.setattr(experiment, "time", clock)
     state = run.state()
     assert state["elapsed_ms"] == 100

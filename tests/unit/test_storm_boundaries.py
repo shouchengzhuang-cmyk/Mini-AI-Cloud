@@ -24,6 +24,28 @@ from storm.experiment import Experiment
 from tests.unit.test_storm_bridge import endpoint
 
 
+async def test_stream_uses_high_resolution_arrival_intervals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from storm import bridge_stream
+
+    async def data() -> AsyncIterator[bytes]:
+        for word in ("one", "two"):
+            chunk = {"choices": [{"delta": {"content": word}}]}
+            yield ("data: " + json.dumps(chunk) + "\n\n").encode()
+        yield b'data: {"choices":[],"usage":{"completion_tokens":2}}\n\ndata: [DONE]\n\n'
+
+    # Both chunks fit within one 15.625 ms tick on Windows CPython 3.12.
+    arrivals = iter((8.00025, 8.001))
+    clock = SimpleNamespace(monotonic=lambda: 8.0, perf_counter=lambda: next(arrivals))
+    monkeypatch.setattr(bridge_stream, "time", clock)
+    report: dict[str, Any] = {"tokens": 0, "itl_ms": []}
+    await observe(GatewayForwardResult(200, {}, stream=data()), report, 8.0, True)
+    assert report["ttft_ms"] == 0.25 and report["itl_ms"] == [0.75]
+
+
 async def test_token_usage_does_not_reconstruct_missing_token_boundaries() -> None:
     async def data() -> AsyncIterator[bytes]:
         for word in ("first two", "last"):
@@ -32,7 +54,7 @@ async def test_token_usage_does_not_reconstruct_missing_token_boundaries() -> No
         yield b'data: {"choices":[],"usage":{"completion_tokens":3}}\n\ndata: [DONE]\n\n'
 
     report: dict[str, Any] = {"tokens": 0, "itl_ms": []}
-    await observe(GatewayForwardResult(200, {}, stream=data()), report, time.monotonic(), True)
+    await observe(GatewayForwardResult(200, {}, stream=data()), report, time.perf_counter(), True)
     assert report["tokens"] == 3 and report["content_chunks"] == 2
     assert len(report["chunk_intervals_ms"]) == 1 and report["itl_ms"] == []
 

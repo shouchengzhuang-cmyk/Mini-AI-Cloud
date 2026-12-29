@@ -109,7 +109,7 @@ class Fleet:
     async def inject(
         self, spec: Fault, fid: str, targets: list[Replica], before: list[dict[str, Any]]
     ) -> None:
-        started = time.monotonic()
+        started = time.perf_counter()
         async with self.lock:
             target = self.members[spec.replica_id]
             detail = dict(
@@ -141,7 +141,7 @@ class Fleet:
                     await r.stop(crash=True)
                 await self.bridge.sync(self.endpoints())
         await asyncio.sleep(spec.duration_ms / 1000)
-        recovery = time.monotonic()
+        recovery = time.perf_counter()
         async with self.lock:
             if spec.kind in NETWORK:
                 await self.network.heal(target.rid, fid)
@@ -177,7 +177,7 @@ class Fleet:
 
             pending = self.pending_health.pop(target.rid, [])
             pending.append((detail, started, recovery))
-            confirmed_at = time.monotonic()
+            confirmed_at = time.perf_counter()
             for original, began, released in pending:
                 self.recoveries += 1
                 self.emit(

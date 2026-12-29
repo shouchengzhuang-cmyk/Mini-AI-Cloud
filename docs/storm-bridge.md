@@ -4,6 +4,10 @@
 
 每次运行在独立 SQLite 内存库创建 Mini 表、Project 和配额。单连接池串行处理事务，另保留一个连接避免查询取消时数据库消失。不同请求可以并行转发。workspace 留给编排器保存实验记录，桥退出即释放内存库。这里不验证 PostgreSQL 跨进程锁竞争。tenant 是同一实验内的合成负载标签，不提供租户鉴权。
 
+## 计时口径
+
+STORM 请求 E2E、首文本、ITL、排队、暂停和故障恢复均用 Python 的高分辨率单调时钟 `time.perf_counter()`。记录中的 `environment.clock_scope=storm_observer` 只描述这组观测。`gateway` 事件的原始 `first_chunk_ms`、`first_text_ms` 沿用 Mini 自身的 `time.monotonic()`，不参与实验的 TTFT 汇总。二者起点、精度可能不同。单次分块含多个 token 时，仅保留可观测的分块时间。
+
 ## 数据和控制路径
 
 1. 编排器持有模拟进程，调用 `sync({replica_id: base_url, ...})` 更新全量副本。仅可信的进程内调用方可传入自有回环端口；严格限定 `http://127.0.0.1:端口`，不允许代理、重定向或 URL 凭据。新端点必须先通过 GET /health。已存在且未变化的端点不重复探测。健康变化由编排器撤出或发起故障。

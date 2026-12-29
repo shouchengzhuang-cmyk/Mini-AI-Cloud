@@ -91,14 +91,15 @@ class Experiment:
         if not self.started:
             return 0.0
         return round(
-            ((self.paused_at or time.monotonic()) - self.started - self.paused_duration) * 1000, 3
+            ((self.paused_at or time.perf_counter()) - self.started - self.paused_duration) * 1000,
+            3,
         )
 
     def observation_ms(self) -> float:
         # Pausing stops new arrivals, not requests already inside the Gateway.
         if self.observed_end is not None:
             return self.observed_end
-        return round((time.monotonic() - self.started) * 1000, 3) if self.started else 0.0
+        return round((time.perf_counter() - self.started) * 1000, 3) if self.started else 0.0
 
     def freeze_clock(self) -> None:
         self.end = self.elapsed()
@@ -179,15 +180,15 @@ class Experiment:
     def action(self, act: Action) -> None:
         if act.action == "stop" and self.status in ("starting", "running", "paused", "stopping"):
             if self.paused_at:
-                self.paused_duration += time.monotonic() - self.paused_at
+                self.paused_duration += time.perf_counter() - self.paused_at
                 self.paused_at = 0
             self.status = "stopping"
             self.stop.set()
         elif act.action == "pause" and self.status == "running":
-            self.paused_at = time.monotonic()
+            self.paused_at = time.perf_counter()
             self.status = "paused"
         elif act.action == "resume" and self.status == "paused":
-            self.paused_duration += time.monotonic() - self.paused_at
+            self.paused_duration += time.perf_counter() - self.paused_at
             self.paused_at = 0
             self.status = "running"
         elif act.action == "inject" and self.status == "running" and act.kind and act.replica_id:
@@ -213,7 +214,7 @@ class Experiment:
     async def _send(self, item: Record, arrived: float) -> None:
         assert self.fleet
         key = item["request_id"]
-        stamp = time.monotonic()
+        stamp = time.perf_counter()
         dispatch_ms = self.elapsed()
         queue_ms = dispatch_ms - arrived
         link = {k: item[k] for k in ("request_id", "job_id", "tenant", "priority")}
@@ -245,7 +246,7 @@ class Experiment:
                 break
             replica.busy += 1
             try:
-                remaining = self.config.timeout_ms / 1000 - (time.monotonic() - stamp)
+                remaining = self.config.timeout_ms / 1000 - (time.perf_counter() - stamp)
                 if remaining <= 0:
                     raise TimeoutError
                 async with asyncio.timeout(remaining):
@@ -267,7 +268,7 @@ class Experiment:
                 break
             excluded = rid
             self.emit("retry", dict(**link, reason="before_forward", trace_id=result["trace_id"]))
-        elapsed = queue_ms + (time.monotonic() - stamp) * 1000
+        elapsed = queue_ms + (time.perf_counter() - stamp) * 1000
         intervals = result["itl_ms"]
         tpot = sum(intervals) / len(intervals) if intervals else None
         receipt = self.engine_receipts.get(key, {})
@@ -300,7 +301,7 @@ class Experiment:
         await self.fleet.scale(self.config.replicas)
         if self.stop.is_set():
             return
-        self.started = time.monotonic()
+        self.started = time.perf_counter()
         self.status = "running"
         self.emit("run", {"status": self.status})
         faults = sorted(self.config.faults, key=lambda f: f.at_ms)
@@ -336,10 +337,10 @@ class Experiment:
                     and not self.waiting
                 ):
                     return
-            if time.monotonic() >= next_sample:
+            if time.perf_counter() >= next_sample:
                 self.emit("sample", self.sample())
                 await self.flush()
-                next_sample = time.monotonic() + 0.4
+                next_sample = time.perf_counter() + 0.4
             try:
                 delay = 0.05
                 if not self.paused_at and i < len(self.items):

@@ -100,7 +100,7 @@ async def observe(
             continue
         if not isinstance(content, str):
             raise StreamError("invalid_content")
-        now = time.monotonic()
+        now = time.perf_counter()
         if last is None:
             report["ttft_ms"] = round((now - started) * 1000, 3)
         else:
