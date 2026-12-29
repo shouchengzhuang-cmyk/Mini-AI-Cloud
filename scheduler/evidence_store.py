@@ -47,12 +47,38 @@ def _check_private(path: Path) -> None:
         raise PermissionError("unsafe evidence permissions")
 
 
+def _ensure_private_root(root: Path) -> None:
+    if sys.platform != "win32":
+        root.mkdir(parents=True, mode=0o700, exist_ok=True)
+    elif not root.exists():
+        import win32api  # type: ignore[import-untyped]
+        import win32file  # type: ignore[import-untyped]
+        import win32security as ws  # type: ignore[import-untyped]
+        import winerror  # type: ignore[import-untyped]
+
+        # Elevated Windows sessions may default to the Administrators group as owner.
+        # Set the current user and a protected, inheritable ACL at creation only.
+        root.parent.mkdir(parents=True, exist_ok=True)
+        token = ws.OpenProcessToken(win32api.GetCurrentProcess(), 8)  # TOKEN_QUERY
+        user = ws.ConvertSidToStringSid(ws.GetTokenInformation(token, ws.TokenUser)[0])
+        attributes = ws.SECURITY_ATTRIBUTES()
+        attributes.SECURITY_DESCRIPTOR = ws.ConvertStringSecurityDescriptorToSecurityDescriptor(
+            f"O:{user}D:P(A;OICI;FA;;;{user})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)", 1
+        )
+        try:
+            win32file.CreateDirectory(str(root), attributes)
+        except win32api.error as exc:
+            if exc.winerror != winerror.ERROR_ALREADY_EXISTS:
+                raise
+    # A concurrent creator may have won. Never change permissions on an existing path.
+    _check_private(root)
+
+
 @contextmanager
 def _locked(root: Path) -> Iterator[None]:
     if sys.platform == "win32" and root.drive.startswith("\\\\"):
         raise PermissionError("local evidence directory required")
-    root.mkdir(parents=True, mode=0o700, exist_ok=True)
-    _check_private(root)
+    _ensure_private_root(root)
     path = root / ".lock"
     if path.is_symlink():
         raise PermissionError("unexpected lock link")

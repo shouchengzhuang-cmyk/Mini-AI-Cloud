@@ -498,6 +498,25 @@ def test_shared_cache_retention_and_corrupt_record(
     assert list(tmp_path.rglob("*.json")) == [unrelated]
 
 
+def test_shared_store_rechecks_existing_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = evidence_store.EvidenceStore(tmp_path, 2, 60)
+    key = "a" * 32
+    store.put(key, b"first")
+    assert store.read({key}) == {key: b"first"}
+
+    def reject(path: Path) -> None:
+        assert path == store.root
+        raise PermissionError("unsafe evidence owner")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(evidence_store, "_check_private", reject)
+        with pytest.raises(PermissionError, match="unsafe evidence owner"):
+            store.put(key, b"second")
+    assert store.read({key}) == {key: b"first"}
+
+
 def test_shared_store_rejects_non_directory(tmp_path: Path) -> None:
     root = tmp_path / "observatory-decisions-v1"
     root.write_text("unrelated")
