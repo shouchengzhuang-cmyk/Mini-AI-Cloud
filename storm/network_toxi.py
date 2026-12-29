@@ -12,20 +12,12 @@ from typing import Any
 import httpx
 import psutil
 
-from scripts.observatory_job import protect_demo_children
+from storm.process import guarded
 
 HASHES = {
     "win32": "06bf1d38d9bbdb0981d011cb0c1f3fe5a716976637c32624f7152f4e2a9773b8",
     "linux": "277edb33f4feab55805a9bb4219f46279bf3b29cc6e1410110951362c9641bb2",
 }
-# Do not use preexec_fn in an asyncio host with threads. Check for an already dead
-# parent after arming PR_SET_PDEATHSIG, then replace the bootstrap in the same PID.
-_EXEC = """
-import ctypes, os, signal, sys
-if ctypes.CDLL(None).prctl(1,signal.SIGKILL,0,0,0) != 0 or os.getppid()!=int(sys.argv[1]):
-    sys.exit(1)
-os.execv(sys.argv[2],sys.argv[2:])
-"""
 
 
 def _verify(binary: Path) -> Path:
@@ -59,10 +51,8 @@ class Sidecar:
         env = {"TOXIPROXY_AUTH_TOKEN": token, "LOG_LEVEL": "error"}
         command = [str(path), "-host", "127.0.0.1", "-port", "0", "-seed", str(seed)]
         if sys.platform == "win32":
-            protect_demo_children()
             env["SystemRoot"] = os.environ["SystemRoot"]
-        else:
-            command = [sys.executable, "-I", "-S", "-c", _EXEC, str(os.getpid()), *command]
+        command = guarded(command)
         self.process = await asyncio.create_subprocess_exec(
             *command,
             env=env,
