@@ -161,7 +161,7 @@ def test_busy_publication_preserves_record_and_retries(tmp_path: Path) -> None:
     with record.open("rb") as reader:
         with pytest.raises(PermissionError) as exc:
             cli.publish(tmp_path, "http://127.0.0.1:0/storm", "new")
-        assert exc.value.winerror in (5, 32)
+        assert getattr(exc.value, "winerror", None) in (5, 32)
         assert json.loads(record.read_bytes())["nonce"] == "old"
         assert not (tmp_path / "service.new").exists()
         release = Timer(0.12, reader.close)
@@ -224,8 +224,10 @@ _retire(home, "test")
 
 @pytest.mark.skipif(sys.platform != "win32", reason="Windows byte range lock")
 def test_locked_owner_read_does_not_report_absent(tmp_path: Path) -> None:
-    import msvcrt
+    from importlib import import_module
     from threading import Timer
+
+    msvcrt = import_module("msvcrt")
 
     cli.publish(tmp_path, "http://127.0.0.1:0/storm", "owned")
     with (tmp_path / "service.json").open("r+b") as reader:

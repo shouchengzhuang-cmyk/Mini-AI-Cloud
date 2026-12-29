@@ -164,7 +164,11 @@ class Fleet:
             if not verified or not audit["ok"]:
                 # Another network fault still owns this route. Removing one
                 # impairment is observable, but does not establish recovery.
-                if audit["ok"]:
+                if not audit["ok"]:
+                    # A failed ownership audit ends this group. A later fault
+                    # must never confirm a different generation's recovery.
+                    self.pending_health.pop(target.rid, None)
+                else:
                     self.pending_health.setdefault(target.rid, []).append(
                         (detail, started, recovery)
                     )

@@ -195,3 +195,41 @@ async def test_overlapping_network_faults_delay_individual_health_confirmation(
     assert all(e["detail"]["verified"] and e["detail"]["audit"]["ok"] for e in final)
     assert final[0]["detail"]["fault_id"] == deferred[0]["detail"]["fault_id"]
     assert final[0]["detail"]["recovery_ms"] >= final[1]["detail"]["recovery_ms"]
+
+
+async def test_failed_health_batch_cannot_be_confirmed_by_unrelated_fault(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from typing import Any
+
+    from storm.bridge import MiniBridge
+    from storm.config import Fault
+    from storm.network import Network
+
+    run = Experiment(Config(nodes=1, count=1), Archive(tmp_path / "runs"))
+    async with Network() as network, MiniBridge(tmp_path, run.emit, nodes=1) as bridge:
+        fleet = Fleet(run.config, bridge, network, None, run.emit)
+        try:
+            await fleet.scale(1)
+            target = fleet.members["r1"]
+            spec = Fault(kind="latency", replica_id="r1", duration_ms=200)
+            target.faults.update(first="latency", second="latency")
+            await fleet.inject(spec, "first", [target], fleet.samples())
+            original = bridge.audit
+
+            async def failed_verification() -> dict[str, Any]:
+                result = await original()
+                if not target.faults:
+                    result["ok"] = False
+                return result
+
+            with monkeypatch.context() as patch:
+                patch.setattr(bridge, "audit", failed_verification)
+                await fleet.inject(spec, "second", [target], fleet.samples())
+            target.faults["later"] = "latency"
+            await fleet.inject(spec, "later", [target], fleet.samples())
+            recovered = [e["detail"]["fault_id"] for e in run.events if e["kind"] == "recovery"]
+            assert recovered == ["later"]
+            assert not fleet.pending_health and fleet.recoveries == 1
+        finally:
+            await fleet.close()
