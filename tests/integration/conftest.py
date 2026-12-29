@@ -1,12 +1,16 @@
+import asyncio
+import os
 import uuid
 from collections.abc import AsyncIterator
 from typing import Any, cast
+from urllib.parse import urlsplit
 
+import pytest
 import pytest_asyncio
 from fakeredis.aioredis import FakeRedis
 from httpx import ASGITransport, AsyncClient
 from redis.asyncio import Redis
-from sqlalchemy import event
+from sqlalchemy import event, text
 
 from core.config import Settings
 from core.database import Database
@@ -14,6 +18,58 @@ from core.rbac import ProjectStatus
 from core.redis import RedisQueue
 from models import Base
 from models.identity import Project
+
+
+def _live_url(name: str, schemes: set[str]) -> str:
+    value = os.environ.get(name, "").strip()
+    try:
+        address = urlsplit(value)
+        if address.scheme in schemes and address.hostname and address.port:
+            return value
+    except ValueError:
+        pass
+    pytest.fail(
+        f"Set {name} explicitly with a dedicated test host and port. "
+        "Use bash scripts/test_live_isolated.sh for disposable services.",
+        pytrace=False,
+    )
+
+
+def _live_urls() -> tuple[str, str]:
+    # Validate the complete live suite configuration before opening either backend.
+    return (
+        _live_url("LIVE_DATABASE_URL", {"postgresql+asyncpg"}),
+        _live_url("LIVE_REDIS_URL", {"redis", "rediss"}),
+    )
+
+
+@pytest_asyncio.fixture
+async def live_database() -> AsyncIterator[Database]:
+    database = Database(_live_urls()[0])
+    try:
+        async with asyncio.timeout(2), database.session() as session:
+            await session.execute(text("SELECT 1"))
+        yield database
+    finally:
+        await database.dispose()
+
+
+@pytest.fixture
+def scheduler_live_database(live_database: Database) -> Database:
+    return live_database
+
+
+@pytest_asyncio.fixture
+async def live_redis() -> AsyncIterator[Redis]:
+    client = Redis.from_url(
+        _live_urls()[1], decode_responses=True, socket_connect_timeout=1, socket_timeout=2
+    )
+    try:
+        async with asyncio.timeout(2):
+            await client.ping()
+        yield client
+    finally:
+        await client.aclose()
 
 
 @pytest_asyncio.fixture

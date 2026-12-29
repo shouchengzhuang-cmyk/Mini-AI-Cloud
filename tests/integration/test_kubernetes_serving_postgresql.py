@@ -1,14 +1,12 @@
 from __future__ import annotations
 
 import asyncio
-import os
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
 import pytest
-import pytest_asyncio
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 
 from api.services.kubernetes_replica_runtime import KubernetesReplicaRuntimeController
 from core.database import Database
@@ -28,27 +26,6 @@ from worker.kubernetes_serving_runtime import (
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.live]
-
-DEFAULT_LIVE_DATABASE_URL = "postgresql+asyncpg://task:local-dev-only@127.0.0.1:5432/task_platform"
-
-
-@pytest_asyncio.fixture
-async def live_database() -> AsyncIterator[Database]:
-    configured_url = os.getenv("LIVE_DATABASE_URL")
-    database = Database(configured_url or DEFAULT_LIVE_DATABASE_URL)
-    try:
-        async with asyncio.timeout(2):
-            async with database.session() as session:
-                await session.execute(text("SELECT 1"))
-    except Exception as exc:
-        await database.dispose()
-        if configured_url:
-            pytest.fail(f"configured live PostgreSQL is unavailable ({type(exc).__name__})")
-        pytest.skip(f"live PostgreSQL is unavailable ({type(exc).__name__})")
-    try:
-        yield database
-    finally:
-        await database.dispose()
 
 
 class _Runtime:

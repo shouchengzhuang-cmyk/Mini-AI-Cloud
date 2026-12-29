@@ -1,11 +1,8 @@
 import asyncio
-import os
 import uuid
-from collections.abc import AsyncIterator
 
 import pytest
-import pytest_asyncio
-from sqlalchemy import delete, text
+from sqlalchemy import delete
 
 from core.database import Database
 from core.rbac import ProjectStatus
@@ -13,24 +10,6 @@ from models.identity import Project
 from repositories.quotas import QuotaExceededError, QuotaRepository
 
 pytestmark = [pytest.mark.integration, pytest.mark.live]
-
-DEFAULT_LIVE_DATABASE_URL = "postgresql+asyncpg://task:local-dev-only@127.0.0.1:5432/task_platform"
-
-
-@pytest_asyncio.fixture
-async def live_database() -> AsyncIterator[Database]:
-    database = Database(os.getenv("LIVE_DATABASE_URL", DEFAULT_LIVE_DATABASE_URL))
-    try:
-        async with asyncio.timeout(2):
-            async with database.session() as session:
-                await session.execute(text("SELECT 1"))
-    except Exception as exc:
-        await database.dispose()
-        pytest.skip(f"live PostgreSQL is unavailable ({type(exc).__name__})")
-    try:
-        yield database
-    finally:
-        await database.dispose()
 
 
 async def test_concurrent_service_admission_has_one_quota_winner(

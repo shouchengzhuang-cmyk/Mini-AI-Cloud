@@ -1,12 +1,9 @@
 import asyncio
-import os
 import uuid
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
-import pytest_asyncio
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 
 from api.services.autoscaler import ServiceAutoscaler
 from api.services.gateway import ServiceLoad
@@ -30,7 +27,6 @@ from repositories.services import ServiceRepository
 
 pytestmark = [pytest.mark.integration, pytest.mark.live]
 
-DEFAULT_LIVE_DATABASE_URL = "postgresql+asyncpg://task:local-dev-only@127.0.0.1:5432/task_platform"
 DIGEST = "sha256:" + "a" * 64
 
 
@@ -40,22 +36,6 @@ class _StaticMetrics:
 
     async def snapshot(self, service_id: uuid.UUID) -> ServiceLoad | None:
         return self.loads.get(service_id)
-
-
-@pytest_asyncio.fixture
-async def live_database() -> AsyncIterator[Database]:
-    database = Database(os.getenv("LIVE_DATABASE_URL", DEFAULT_LIVE_DATABASE_URL))
-    try:
-        async with asyncio.timeout(2):
-            async with database.session() as session:
-                await session.execute(text("SELECT 1"))
-    except Exception as exc:
-        await database.dispose()
-        pytest.skip(f"live PostgreSQL is unavailable ({type(exc).__name__})")
-    try:
-        yield database
-    finally:
-        await database.dispose()
 
 
 async def test_concurrent_reconcilers_create_exact_desired_replica_count(

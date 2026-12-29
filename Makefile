@@ -225,7 +225,7 @@ test-dr: ## Run isolated destructive DR rehearsal; requires CONFIRM_DR=YES.
 test-release: release-validate lint typecheck validate-evidence config ## Run the v0.6.0 release gate.
 	@test -n "$(P4_EVIDENCE_BUNDLE)" || { \
 		echo "P4_EVIDENCE_BUNDLE=<real KIND_K8S_PASS bundle> is required" >&2; exit 2; }
-	$(UV) run pytest
+	bash scripts/test_live_isolated.sh -q
 	$(UV) build --wheel --out-dir $(RELEASE_WHEEL_DIR)
 	$(UV) run python scripts/release_gate.py wheel-smoke --dist-dir $(RELEASE_WHEEL_DIR)
 	docker build --file docker/Dockerfile --tag $(RELEASE_IMAGE) .
