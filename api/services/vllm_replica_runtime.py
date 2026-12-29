@@ -3,13 +3,15 @@ from __future__ import annotations
 import asyncio
 import os
 import socket
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 import httpx
 import psutil
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import DateTime, Select, func, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import Database
 from core.enums import AcceleratorKind, AcceleratorVendor, ErrorCode, RuntimeType, WorkerStatus
@@ -21,6 +23,7 @@ from models.service import (
     ServiceReplica,
     ServingRuntime,
 )
+from models.worker import Worker
 from repositories.clock import database_utcnow
 from repositories.services import ServiceRepository
 from repositories.workers import WorkerRepository
@@ -34,13 +37,20 @@ from worker.gpu_inventory import GPUDevice, GPUInventoryProvider, NvidiaSMIInven
 from worker.vllm_runtime import (
     EXECUTION_ID_LABEL,
     GENERATION_LABEL,
+    PROJECT_ID_LABEL,
     REPLICA_ID_LABEL,
     SERVICE_ID_LABEL,
+    WORKER_ID_LABEL,
     WORKER_SESSION_ID_LABEL,
+    DockerVLLMRuntimeAdapter,
     VLLMContainerHandle,
+    VLLMGpuEvidence,
+    VLLMGpuVerificationError,
     VLLMLaunchRequest,
     VLLMReplicaRuntime,
+    VLLMRuntimeError,
     build_vllm_launch_spec,
+    nvidia_uuid_set,
 )
 
 
@@ -81,6 +91,19 @@ class _ManagedReplica:
     handle: VLLMContainerHandle
     startup_deadline: float
     published: bool = False
+    gpu_snapshot: VLLMGpuEvidence | None = None
+    verified_lease_deadline: float = 0
+    gpu_failure: str | None = None
+
+
+async def _lease_clock(session: AsyncSession) -> datetime:
+    # PostgreSQL CURRENT_TIMESTAMP is frozen at transaction start, before lock waits.
+    if session.get_bind().dialect.name == "postgresql":
+        value = await session.scalar(select(func.clock_timestamp(type_=DateTime(timezone=True))))
+        if value is None:
+            raise RuntimeError("database clock unavailable")
+        return value
+    return await database_utcnow(session)
 
 
 class VLLMReplicaRuntimeController:
@@ -131,6 +154,7 @@ class VLLMReplicaRuntimeController:
         self.batch_size = batch_size
         self.ready_timeout_seconds = ready_timeout_seconds
         self.probe_timeout = httpx.Timeout(probe_timeout_seconds)
+        self._gpu_probe_seconds = probe_timeout_seconds
         self.lease_seconds = lease_seconds
         self.allow_fake_gpu_inventory = allow_fake_gpu_inventory
         self._devices: tuple[GPUDevice, ...] = ()
@@ -145,6 +169,28 @@ class VLLMReplicaRuntimeController:
     @property
     def active_container_count(self) -> int:
         return len(self._handles)
+
+    def gpu_evidence(
+        self,
+        *,
+        project_id: uuid.UUID,
+        replica_id: uuid.UUID,
+        generation: int,
+        execution_id: uuid.UUID,
+    ) -> VLLMGpuEvidence | None:
+        """Caller must also check current service ownership and lease in its database view."""
+        item = self._handles.get(replica_id)
+        if (
+            self._closed
+            or item is None
+            or not item.published
+            or item.claim.project_id != project_id
+            or item.claim.generation != generation
+            or item.claim.execution_id != execution_id
+            or item.verified_lease_deadline <= time.monotonic()
+        ):
+            return None
+        return item.gpu_snapshot
 
     @staticmethod
     def claim_candidates_query(limit: int) -> Select[tuple[ModelService]]:
@@ -258,7 +304,10 @@ class VLLMReplicaRuntimeController:
             return 0
 
         devices = await asyncio.to_thread(self.inventory_provider.list_devices)
-        if any(device.fake for device in devices) and not self.allow_fake_gpu_inventory:
+        docker_runtime = isinstance(self.runtime, DockerVLLMRuntimeAdapter)
+        if any(device.fake for device in devices) and (
+            docker_runtime or not self.allow_fake_gpu_inventory
+        ):
             raise ValueError("fake GPU inventory cannot launch real vLLM containers")
         if any(
             device.vendor != AcceleratorVendor.NVIDIA or device.kind != AcceleratorKind.GPU
@@ -267,6 +316,8 @@ class VLLMReplicaRuntimeController:
             raise ValueError("Docker vLLM runtime only accepts NVIDIA GPU inventory")
         if len({device.uuid for device in devices}) != len(devices):
             raise ValueError("vLLM GPU inventory contains duplicate device UUIDs")
+        if docker_runtime and devices:
+            nvidia_uuid_set([device.uuid for device in devices])
         self._devices = tuple(sorted(devices, key=lambda item: (item.index, item.uuid)))
         docker_version = await self.runtime.version()
         async with self.database.session() as session, session.begin():
@@ -626,9 +677,15 @@ class VLLMReplicaRuntimeController:
         starting = [item for item in self._handles.values() if not item.published]
         ready = failed = stale = 0
         for item in starting:
+            if item.gpu_failure is not None:
+                outcome = await self._reject_gpu(item)
+                failed += int(outcome == "failed")
+                stale += int(outcome == "stale")
+                continue
             if await self._probe_ready(item):
                 outcome = await self._publish_ready(item)
                 ready += int(outcome == "ready")
+                failed += int(outcome == "failed")
                 stale += int(outcome == "stale")
                 continue
             if asyncio.get_running_loop().time() < item.startup_deadline:
@@ -666,9 +723,51 @@ class VLLMReplicaRuntimeController:
                 worker_session_id=self.worker_session_id,
             )
 
+    async def _reject_gpu(self, item: _ManagedReplica) -> str:
+        try:
+            return await self._terminate_handle(
+                item,
+                status=ReplicaStatus.FAILED,
+                error_code=ErrorCode.MODEL_LOAD_FAILED.value,
+                error_message=f"gpu_evidence:{item.gpu_failure}",
+            )
+        except VLLMRuntimeError:
+            # Hold the allocation until forced removal is confirmed. A rejected
+            # handle must never re-enter readiness or renew its execution.
+            self.logger.warning("vLLM rejected GPU container cleanup pending")
+            return "cleanup_pending"
+
     async def _publish_ready(self, item: _ManagedReplica) -> str:
         claim = item.claim
         assert item.handle.endpoint_url is not None
+        evidence = None
+        if claim.gpu_device_ids and isinstance(self.runtime, DockerVLLMRuntimeAdapter):
+            remaining = item.startup_deadline - asyncio.get_running_loop().time()
+            try:
+                if remaining <= 0:
+                    raise TimeoutError
+                async with asyncio.timeout(min(self._gpu_probe_seconds, remaining)):
+                    evidence = await self.runtime.verify_gpu(
+                        item.handle,
+                        device_ids=claim.gpu_device_ids,
+                        labels={
+                            PROJECT_ID_LABEL: str(claim.project_id),
+                            SERVICE_ID_LABEL: str(claim.service_id),
+                            REPLICA_ID_LABEL: str(claim.replica_id),
+                            GENERATION_LABEL: str(claim.generation),
+                            EXECUTION_ID_LABEL: str(claim.execution_id),
+                            WORKER_ID_LABEL: self.worker_id,
+                            WORKER_SESSION_ID_LABEL: str(self.worker_session_id),
+                        },
+                    )
+                if not isinstance(evidence, VLLMGpuEvidence) or (
+                    evidence.device_count != len(claim.gpu_device_ids)
+                    or evidence.occupied_device_count != evidence.device_count
+                ):
+                    raise VLLMGpuVerificationError("malformed_probe")
+            except (VLLMGpuVerificationError, TimeoutError) as exc:
+                item.gpu_failure = "timeout" if isinstance(exc, TimeoutError) else str(exc)
+                return await self._reject_gpu(item)
         async with self.database.session() as session, session.begin():
             accepted = await ServiceRepository.mark_replica_running(
                 session,
@@ -691,6 +790,26 @@ class VLLMReplicaRuntimeController:
                     worker_id=self.worker_id,
                     worker_session_id=self.worker_session_id,
                 )
+            if accepted and evidence is not None:
+                # The repository has already locked Worker, service and replica in order.
+                # Roll back both state changes if the lease expired during startup.
+                lease = await session.scalar(
+                    select(ServiceReplica.lease_expires_at).where(
+                        ServiceReplica.id == claim.replica_id,
+                        ServiceReplica.service_id == claim.service_id,
+                    )
+                )
+                now = await _lease_clock(session)
+                if lease is None:
+                    accepted = False
+                else:
+                    if lease.tzinfo is None:
+                        lease = lease.replace(tzinfo=now.tzinfo)
+                    remaining = (lease - now).total_seconds()
+                    accepted = remaining > 0
+                    item.verified_lease_deadline = time.monotonic() + remaining
+            if not accepted:
+                await session.rollback()
         if not accepted:
             await self._terminate_handle(
                 item,
@@ -698,12 +817,15 @@ class VLLMReplicaRuntimeController:
                 error_message="vLLM replica ownership became stale during startup",
             )
             return "stale"
+        item.gpu_snapshot = evidence
         item.published = True
         return "ready"
 
     async def _fail_exited_replicas(self) -> int:
         failed = 0
         for item in list(self._handles.values()):
+            if item.gpu_failure is not None:
+                continue
             state = await self.runtime.inspect(item.handle)
             if state.running:
                 continue
@@ -729,22 +851,50 @@ class VLLMReplicaRuntimeController:
         if not self._handles:
             return 0
         stale: list[_ManagedReplica] = []
+        verified: list[_ManagedReplica] = []
+        deadline = time.monotonic() + self.lease_seconds
         async with self.database.session() as session, session.begin():
             now = await database_utcnow(session)
-            lease_expires_at = now + timedelta(seconds=self.lease_seconds)
             for item in self._handles.values():
+                if item.gpu_failure is not None:
+                    continue
                 claim = item.claim
+                renewal_time = now
+                if claim.gpu_device_ids and isinstance(self.runtime, DockerVLLMRuntimeAdapter):
+                    # Same order as ServiceRepository. Check the old lease after
+                    # acquiring all three locks, before overwriting it.
+                    await session.get(Worker, self.worker_id, with_for_update=True)
+                    await session.get(ModelService, claim.service_id, with_for_update=True)
+                    lease = await session.scalar(
+                        select(ServiceReplica.lease_expires_at)
+                        .where(
+                            ServiceReplica.id == claim.replica_id,
+                            ServiceReplica.service_id == claim.service_id,
+                            ServiceReplica.execution_id == claim.execution_id,
+                        )
+                        .with_for_update()
+                    )
+                    renewal_time = await _lease_clock(session)
+                    if lease is not None and lease.tzinfo is None:
+                        lease = lease.replace(tzinfo=renewal_time.tzinfo)
+                    if lease is None or lease <= renewal_time:
+                        stale.append(item)
+                        continue
                 renewed = await ServiceRepository.renew_replica_lease(
                     session,
                     replica_id=claim.replica_id,
                     generation=claim.generation,
                     execution_id=claim.execution_id,
-                    lease_expires_at=lease_expires_at,
+                    lease_expires_at=renewal_time + timedelta(seconds=self.lease_seconds),
                     worker_id=self.worker_id,
                     worker_session_id=self.worker_session_id,
                 )
                 if not renewed:
                     stale.append(item)
+                elif item.gpu_snapshot is not None:
+                    verified.append(item)
+        for item in verified:
+            item.verified_lease_deadline = deadline
         for item in stale:
             await self._terminate_handle(
                 item,
@@ -803,7 +953,12 @@ class VLLMReplicaRuntimeController:
         stop_first: bool = True,
     ) -> str:
         if stop_first:
-            await self.runtime.stop(item.handle)
+            try:
+                await self.runtime.stop(item.handle)
+            except VLLMRuntimeError:
+                if item.gpu_failure is None:
+                    raise
+                self.logger.warning("vLLM rejected GPU container requires force removal")
         await self.runtime.cleanup(item.handle)
         self._handles.pop(item.claim.replica_id, None)
         accepted = await self._mark_terminal(
