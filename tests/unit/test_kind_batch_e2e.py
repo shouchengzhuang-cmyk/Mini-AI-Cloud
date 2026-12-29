@@ -16,6 +16,7 @@ from scripts.kind_batch_e2e import (
     MANAGED_LABEL,
     PROJECT_ID_LABEL,
     RESOURCE_KIND_LABEL,
+    RUNTIME_CLEANUP_TIMEOUT_SECONDS,
     RUNTIME_PROFILE_DIGEST_LABEL,
     SPEC_HASH_LABEL,
     TASK_ID_LABEL,
@@ -473,7 +474,8 @@ async def test_cleanup_waits_for_worker_owned_uid_fenced_deletion(
     )
 
     assert errors == []
-    assert waited == [(TASK_ID, 30)]
+    assert RUNTIME_CLEANUP_TIMEOUT_SECONDS > 30
+    assert waited == [(TASK_ID, RUNTIME_CLEANUP_TIMEOUT_SECONDS)]
     assert api.calls == [("GET", f"/api/v1/tasks/{TASK_ID}")]
 
 
