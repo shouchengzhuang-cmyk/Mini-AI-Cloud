@@ -3,15 +3,17 @@ from __future__ import annotations
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.pagination import TextCursorKey
 from core.accelerators import kind_for_vendor, vendor_kind_is_compatible
 from core.enums import AcceleratorKind, AcceleratorVendor, WorkerStatus
-from models.scheduling import GPUDevice
+from models.scheduling import GPUDevice, ReservationGPUDevice
+from models.service import ModelService, ServiceReplica
 from models.worker import Worker
 from repositories.clock import database_utcnow
+from repositories.services import docker_gpu_service
 
 
 class WorkerRepository:
@@ -34,7 +36,7 @@ class WorkerRepository:
         runtime_types: list[str] | None = None,
         taints: list[dict[str, str]] | None = None,
     ) -> Worker:
-        worker = await session.get(Worker, worker_id, with_for_update=True)
+        worker = await session.get(Worker, worker_id, with_for_update=True, populate_existing=True)
         now = await database_utcnow(session)
         if worker is None:
             session_id = worker_session_id or uuid.uuid4()
@@ -68,8 +70,44 @@ class WorkerRepository:
             session.add(worker)
             return worker
 
+        session_id = worker_session_id or uuid.uuid4()
+        if worker.worker_session_id != session_id:
+            # Replica rows carry a Worker ID but not its session. Fence old GPU
+            # leases atomically with takeover, even if both sessions started in
+            # the same second. Cleanup remains the controller's responsibility.
+            # Match the Gateway's replica lock order within each service. Never
+            # lock a service after its replicas or wait for a Worker from a route.
+            owned = list(
+                await session.scalars(
+                    select(ServiceReplica.id)
+                    .where(
+                        ServiceReplica.worker_id == worker_id,
+                        ServiceReplica.service_id.in_(
+                            select(ModelService.id).where(docker_gpu_service())
+                        ),
+                        ServiceReplica.execution_id.is_not(None),
+                        ServiceReplica.lease_expires_at > now,
+                    )
+                    .order_by(
+                        ServiceReplica.service_id,
+                        ServiceReplica.generation,
+                        ServiceReplica.ordinal,
+                        ServiceReplica.id,
+                    )
+                    .with_for_update()
+                )
+            )
+            if owned:
+                await session.execute(
+                    update(ServiceReplica)
+                    .where(ServiceReplica.id.in_(owned))
+                    .values(
+                        lease_expires_at=now, version=ServiceReplica.version + 1, updated_at=now
+                    )
+                    .execution_options(synchronize_session="fetch")
+                )
         worker.hostname = hostname
-        worker.worker_session_id = worker_session_id or uuid.uuid4()
+        worker.worker_session_id = session_id
         worker.node_name = node_name or hostname
         worker.runtime_types = runtime_types or ["docker"]
         worker.taints = taints or []
@@ -135,20 +173,31 @@ class WorkerRepository:
         worker_session_id: uuid.UUID,
         devices: list[dict[str, object]],
     ) -> list[GPUDevice]:
-        worker = await session.get(Worker, worker_id, with_for_update=True)
+        worker = await session.get(Worker, worker_id, with_for_update=True, populate_existing=True)
         if worker is None or worker.worker_session_id != worker_session_id:
             raise LookupError("worker session is stale")
         existing = {
             device.device_uuid: device
             for device in await session.scalars(
-                select(GPUDevice).where(GPUDevice.worker_id == worker_id).with_for_update()
+                select(GPUDevice)
+                .where(GPUDevice.worker_id == worker_id)
+                .with_for_update()
+                .execution_options(populate_existing=True)
             )
         }
         now = await database_utcnow(session)
-        seen: set[str] = set()
+        target_indices: dict[str, int] = {}
+        slots: dict[tuple[str, int], str] = {}
+        arrivals: list[GPUDevice] = []
         result: list[GPUDevice] = []
         for item in devices:
-            device_uuid = str(item["uuid"])
+            device_uuid = item.get("uuid")
+            if (
+                not isinstance(device_uuid, str)
+                or not device_uuid.strip()
+                or device_uuid in target_indices
+            ):
+                raise ValueError("accelerator UUID must be a non-blank unique string")
             device_index = _inventory_integer(item.get("index"), "index", minimum=0)
             memory_total_mb = _inventory_integer(
                 item.get("memory_total_mb"), "memory_total_mb", minimum=1
@@ -181,12 +230,19 @@ class WorkerRepository:
             capabilities = _inventory_names(
                 item.get("capabilities", item.get("capabilities_json", [])), "capabilities"
             )
-            seen.add(device_uuid)
+            slot = (vendor.value, device_index)
+            if slot in slots:
+                raise ValueError("accelerator indices must be unique within each vendor")
+            slots[slot] = device_uuid
+            target_indices[device_uuid] = device_index
             device = existing.get(device_uuid)
             if device is None:
                 device = GPUDevice(worker_id=worker_id, device_uuid=device_uuid)
-                session.add(device)
-            device.device_index = device_index
+                arrivals.append(device)
+            elif device.vendor != vendor.value or device.fake != bool(item.get("fake", False)):
+                raise ValueError("accelerator UUID cannot change vendor or inventory source")
+            elif device.health in {"missing", "quarantined"}:
+                arrivals.append(device)
             device.vendor = vendor.value
             device.accelerator_kind = accelerator_kind.value
             device.model = str(item["model"])
@@ -213,12 +269,39 @@ class WorkerRepository:
             device.inventory_generation = worker.inventory_generation
             device.last_seen_at = now
             result.append(device)
-        # A disappeared device with no active reservation can be removed. The
-        # FK protects devices that are still owned by reservation history.
+        # Keep the original row and every historical binding. A new UUID cannot
+        # inherit a lease from a missing device, even at the same physical slot.
+        missing = {device.id for key, device in existing.items() if key not in target_indices}
+        if missing and arrivals:
+            blocked_vendors = set(
+                await session.scalars(
+                    select(GPUDevice.vendor)
+                    .join(ReservationGPUDevice, ReservationGPUDevice.gpu_device_id == GPUDevice.id)
+                    .where(GPUDevice.id.in_(missing), ReservationGPUDevice.released_at.is_(None))
+                )
+            )
+            for device in arrivals:
+                if device.vendor in blocked_vendors:
+                    device.health = "quarantined"
+
+        # The (Worker, vendor, index) constraint is immediate. Vacate displaced
+        # slots before assigning indices, including when two live UUIDs swap.
+        # Only missing rows may keep a negative index after commit.
+        parking = min((d.device_index for d in existing.values()), default=0)
+        displaced = False
         for key, device in existing.items():
-            if key not in seen:
+            if key not in target_indices:
                 device.health = "missing"
-                device.last_seen_at = now
+            occupant = slots.get((device.vendor, device.device_index))
+            if occupant is not None and occupant != key:
+                parking = min(0, parking) - 1
+                device.device_index = parking
+                displaced = True
+        if displaced:
+            await session.flush()
+        for device in result:
+            device.device_index = target_indices[device.device_uuid]
+        session.add_all(result)
         worker.gpu_count = len(result)
         worker.gpu_model = ",".join(sorted({device.model for device in result})) or None
         worker.gpu_memory_mb = sum(device.memory_total_mb for device in result)

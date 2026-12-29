@@ -4,7 +4,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import case, func, select, text, update
+from sqlalchemy import case, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import OperationalError
@@ -23,7 +23,12 @@ from models.service import (
 from models.usage import AuditEvent
 from repositories.clock import database_utcnow
 from repositories.gateway_model_names import GatewayModelNameConflictError
-from repositories.services import EndpointSelection, ServiceRepository
+from repositories.services import (
+    EndpointSelection,
+    ServiceRepository,
+    docker_gpu_service,
+    live_gpu_lease,
+)
 
 _MAX_ROUTING_CURSOR = 2**63 - 1
 _SQLITE_ROUTING_TRANSACTION = "gateway_routing_sqlite_transaction"
@@ -92,6 +97,7 @@ class GatewayRoutingRepository:
                     ServiceReplica.endpoint_url.is_not(None),
                     ServiceReplica.endpoint_url != "",
                     ServiceReplica.execution_id.is_not(None),
+                    or_(~docker_gpu_service(), live_gpu_lease(session)),
                 )
                 .distinct()
             )
