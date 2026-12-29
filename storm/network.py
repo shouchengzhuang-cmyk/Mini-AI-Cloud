@@ -52,6 +52,7 @@ class _Link:
         self.listener: socket.socket | None = None
         self.accepting: asyncio.Task[None] | None = None
         self.active: dict[asyncio.Task[None], socket.socket] = {}
+        self.resetting: set[asyncio.Task[None]] = set()
 
     def listen(self) -> int:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -81,7 +82,12 @@ class _Link:
             else:
                 task = asyncio.create_task(self._forward(client))
                 self.active[task] = client
-                task.add_done_callback(self.active.pop)
+                task.add_done_callback(self._retire)
+
+    def _retire(self, task: asyncio.Task[None]) -> None:
+        # A task cancelled before its first step cannot run its own finally.
+        _close(self.active.pop(task), reset=task in self.resetting)
+        self.resetting.discard(task)
 
     async def _pipe(self, reader: socket.socket, writer: socket.socket, downstream: bool) -> None:
         loop = asyncio.get_running_loop()
@@ -120,15 +126,18 @@ class _Link:
         finally:
             for task in pipes:
                 task.cancel()
-            _close(remote)
-            _close(client)
-            await asyncio.gather(*pipes, return_exceptions=True)
+            # Let the loop unregister every pending read/write before freeing
+            # a descriptor. Linux can reuse its number on the very next accept.
+            try:
+                await asyncio.gather(*pipes, return_exceptions=True)
+            finally:
+                _close(remote)
 
     async def drop(self, reset: bool = False) -> None:
         tasks = list(self.active)
+        if reset:
+            self.resetting.update(tasks)
         for task in tasks:
-            # A task cancelled before its first step cannot run its own finally.
-            _close(self.active[task], reset=reset)
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 

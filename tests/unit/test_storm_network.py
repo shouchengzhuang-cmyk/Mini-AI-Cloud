@@ -208,3 +208,14 @@ async def test_reset_during_shutdown_cannot_strand_native_proxy(
         assert hits and not errors
         assert "r1" not in net._links
         await _roundtrip(await net.attach("r1", port))
+
+
+async def test_fast_reconnect_never_reuses_registered_descriptors(port: int) -> None:
+    async with Network() as net:
+        url = await net.attach("r1", port)
+        for number in range(32):
+            # Reuse the same listener without sleeping between TCP connections.
+            await _roundtrip(url, number + 1)
+        link = net._links["r1"]
+        await net.detach("r1")
+        assert not link.active and not link.resetting
