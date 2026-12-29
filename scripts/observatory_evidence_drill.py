@@ -218,7 +218,7 @@ async def _bench(db: Database, mode: str) -> None:
         for i in range(105):
             first = starts == (i % 2 == 0)
             if not first:
-                assert gate.blpop(f"bench:{mode}", timeout=30)
+                assert gate.blpop([f"bench:{mode}"], timeout=30)
             await submit(db)
             count = gc.get_stats()[2]["collections"]
             before = time.perf_counter()
