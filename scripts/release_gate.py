@@ -819,14 +819,14 @@ This file prepares release notes; it does **not** create a GitHub Release or dep
 ## 联合版本与使用范围
 
 配套 [Observatory v0.4.0](https://github.com/shouchengzhuang-cmyk/Observatory/releases/tag/v0.4.0)。
-从该版本取得联合源码包，在 Windows 新目录中先运行 `SETUP.cmd`，随后运行
+从该版本取得联合源码包。Windows 解压到新目录后依次运行 `SETUP.cmd`、
 `STORM.cmd demo -Preset 09` 和 `STORM.cmd stop`。本页 wheel 只提供控制面包和 CLI。
 [安装与回退](https://github.com/shouchengzhuang-cmyk/Mini-AI-Cloud/blob/v{RELEASE_VERSION}/docs/convergence-final.md)
 
-- O6 加入设备证据、跨重启回放、撤权与容器核验。软件测试上限 L2，真实 GPU/NPU 未验证。
+- O6 加入设备证据、跨重启回放、撤权与容器核验。软件验证上限为 L2。真实 GPU/NPU 未验证。
 - STORM 使用隔离副本、Mini Gateway、仿真推理和 PAI 样本派生计划。真实 CPU 演示独立运行。
-- 外置 AIPerf CLI 仍有严重依赖风险，默认不安装。请勿用于生产流量或公网服务。
-- 保留 v0.7.1 与 Observatory v0.3.1 作为独立回退组合，无新增业务库迁移。
+- 外置 AIPerf CLI 仍有严重依赖风险。默认不安装。请勿用于生产流量或公网服务。
+- 保留 v0.7.1 与 Observatory v0.3.1 作为独立回退组合。无新增业务库迁移。
 
 ## Automated gates
 
