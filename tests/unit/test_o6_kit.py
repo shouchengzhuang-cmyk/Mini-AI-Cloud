@@ -130,9 +130,11 @@ def test_owned_cleanup_only(
     assert removes == ([] if wrong_owner else [("rm", "--force", "--volumes", ident)])
 
 
-@pytest.mark.parametrize("cards", [1, 2])
+@pytest.mark.parametrize(
+    ("cards", "fault"), [(1, "none"), (2, "none"), (2, "reload"), (1, "no_metrics")]
+)
 async def test_private_scheduler_and_observatory_with_simulated_container(
-    cards: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    cards: int, fault: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ids = [A, B][:cards]
     parsed = parse_nvidia_smi_csv(
@@ -142,7 +144,7 @@ async def test_private_scheduler_and_observatory_with_simulated_container(
     report = kit.Report(tmp_path / "run")
     ident = "a" * 64
     calls = []
-    model_samples = iter([50, 2050])
+    model_samples = iter([50, 2050, 60, 2060])
 
     def docker(*args: str, **kw: object) -> str:
         calls.append(args[0])
@@ -167,6 +169,11 @@ async def test_private_scheduler_and_observatory_with_simulated_container(
             values = {key: 1 for key in kit.LIMITS[mode]}
             if mode == "disconnect":
                 values["done"] = 0
+                if fault == "no_metrics":
+                    values["busy_observed"] = 0
+                    del values["idle_after_close_ms"]
+            if mode == "inference" and fault == "reload" and calls.count("create") == 2:
+                values["tokens"] = 0
             if mode == "concurrent":
                 values["completed"] = 2
             return json.dumps(values)
@@ -187,6 +194,12 @@ async def test_private_scheduler_and_observatory_with_simulated_container(
     )
     monkeypatch.setattr(kit, "DockerClient", lambda **kw: client)
     async with private_trial(IMAGE, devices) as trial:
+        if fault == "reload":
+            with pytest.raises(ValueError, match="incomplete inference evidence"):
+                await kit.run_trial(trial, tmp_path, "test", report)
+            assert calls.count("rm") == 2
+            assert "reallocated-and-released" not in report.events.read_text(encoding="utf-8")
+            return
         await kit.run_trial(trial, tmp_path, "test", report)
     assert calls.count("rm") == 2 and calls.count("kill") == 1
     text = report.events.read_text(encoding="utf-8")
@@ -199,8 +212,13 @@ async def test_private_scheduler_and_observatory_with_simulated_container(
         cards,
         0,
         cards,
+        cards,
         0,
     ]
+    assert report.disconnect_unknown == (fault == "no_metrics")
+    assert ("disconnect-idle-unknown" in text) == report.disconnect_unknown
+    for stage in ("ready", "model-residency", "model-memory", "inference"):
+        assert [row["cycle"] for row in rows if row["stage"] == stage] == [1, 2]
     assert rows[-1]["stage"] == "reallocated-and-released"
 
 
@@ -242,10 +260,12 @@ def test_runner_failure_does_not_export_private_values(
 
 
 def test_in_container_protocol_via_memory_transport(monkeypatch: pytest.MonkeyPatch) -> None:
+    counts = iter([0, 1, 0])
+
     def serve(req: httpx.Request) -> httpx.Response:
         if req.url.path == "/metrics":
             return httpx.Response(
-                200, text="vllm:num_requests_running 0\nvllm:num_requests_waiting 0"
+                200, text=f"vllm:num_requests_running {next(counts)}\nvllm:num_requests_waiting 0"
             )
         if req.url.path == "/health":
             return httpx.Response(200)
@@ -276,7 +296,7 @@ def test_in_container_protocol_via_memory_transport(monkeypatch: pytest.MonkeyPa
     sse = o6_probe.probe("sse", "")
     assert sse["chunks"] == 1 and sse["done"] == 1
     close = o6_probe.probe("disconnect", "")
-    assert close["done"] == 0 and close["idle_after_close_ms"] >= 0
+    assert close["done"] == 0 and close["busy_observed"] == 1 and close["idle_after_close_ms"] >= 0
     assert o6_probe.probe("concurrent", "")["completed"] == 2
 
 
@@ -311,3 +331,60 @@ def test_sigterm_path_releases_container_and_restores_handler(
     )
     assert signal.getsignal(signal.SIGTERM) == original and calls[-1] == "rm"
     assert "incomplete" in (out / "samples.jsonl").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize(
+    "fault", ["stale_zero", "missing", "still_busy", "changed_labels", "offline"]
+)
+def test_disconnect_unverified_metrics_are_unknown(
+    monkeypatch: pytest.MonkeyPatch, fault: str
+) -> None:
+    samples = 0
+
+    def serve(req: httpx.Request) -> httpx.Response:
+        nonlocal samples
+        if req.url.path == "/metrics":
+            samples += 1
+            if fault == "offline":
+                return httpx.Response(503)
+            if fault == "missing":
+                return httpx.Response(200, text="vllm:num_requests_running 0")
+            busy = int(
+                fault != "stale_zero" and (samples == 2 or (samples > 2 and fault == "still_busy"))
+            )
+            label = '{model_name="other"}' if fault == "changed_labels" and samples > 2 else ""
+            return httpx.Response(
+                200,
+                text=f"vllm:num_requests_running{label} {busy}\nvllm:num_requests_waiting{label} 0",
+            )
+        event = {"choices": [{"delta": {"content": "one"}}]}
+        return httpx.Response(
+            200,
+            headers={"Content-Type": "text/event-stream"},
+            text="data: " + json.dumps(event) + "\n\n",
+        )
+
+    original = httpx.Client
+    monkeypatch.setattr(
+        httpx, "Client", lambda **kw: original(transport=httpx.MockTransport(serve), **kw)
+    )
+    monkeypatch.setattr(o6_probe.time, "sleep", lambda _: None)
+    result = o6_probe.probe("disconnect", "")
+    assert result["busy_observed"] == int(fault in {"still_busy", "changed_labels"})
+    assert "idle_after_close_ms" not in result
+
+
+def test_metrics_gap_marks_run_unverified(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def unknown(model: Path, wanted: list[str], report: kit.Report) -> None:
+        report.disconnect_unknown = True
+
+    monkeypatch.setattr(kit, "execute", unknown)
+    out = tmp_path / "report"
+    assert (
+        kit.main(
+            ["--execute", "--isolated", "--device", A, "--model", "unused", "--output", str(out)]
+        )
+        == 1
+    )
+    last = json.loads((out / "samples.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+    assert last["disconnect_unknown"] and last["hardware"] == "NOT_VERIFIED"

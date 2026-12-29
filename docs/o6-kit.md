@@ -47,12 +47,12 @@ python -m scripts.o6_kit --execute --isolated --device "$GPU_A" --device "$GPU_B
 | 3 部署 | 用已缓存的固定摘要镜像创建本轮容器，不拉取镜像，不发布端口，网络为 none，挂载只读模型，禁提权。 |
 | 4 计算与显存 | 每卡运行 CUDA 1024×1024 FP32 全一矩阵乘法，逐元素核对 1024，记录 PyTorch 分配峰值并检查两个张量已释放。 |
 | 5 调度及绑定 | 真实 GlobalScheduler 预留私有项目设备，按项目、任务、执行、Worker 与未释放的绑定反查 UUID，再传入 Docker。仅用私有调度库，主机 CPU 等背景容量为固定实验值。 |
-| 6 模型 | 容器内启动 vLLM，最多等待约 8 分钟。核对健康和版本、每张目标卡在模型就绪后显存占用上升、普通响应非空及正的完成词元数。复用 DockerVLLMRuntimeAdapter 的 CUDA 探针核对可见 UUID 及采样前后稳定的模型进程 PID 在各目标卡上的显存占用。显存增量不能单独证明每个算子都在 GPU 上运行。 |
-| 7 SSE 及取消 | 记录首个非空内容块耗时、内容块数和 DONE，另发请求后中途关闭，核对引擎 running 与 waiting 计数均回零。这证明客户端断开后引擎空闲，无法单凭计数证明服务端中止了生成。 |
+| 6 模型 | 两轮各自启动 vLLM，每轮最多等待约 8 分钟。核对健康和版本、每张目标卡在模型就绪后显存占用上升、普通响应非空及正的完成词元数。复用 DockerVLLMRuntimeAdapter 的 CUDA 探针核对可见 UUID 及采样前后稳定的模型进程 PID 在各目标卡上的显存占用。显存增量不能单独证明每个算子都在 GPU 上运行。 |
+| 7 SSE 及取消 | 第一轮验证完整 SSE 后另发请求，中途关闭。请求前要求 running 与 waiting 均为零，首个内容块到达且流仍开启时要求 running 为正。关闭后轮询相同标签组，约 10 秒内两项均回零才记录 idle_after_close_ms。计数变化只证明观察到引擎忙转闲，不能证明本次生成因客户端断开而中止。 |
 | 8 竞争 | 在首任务持有全部目标卡时提交等量竞争任务，要求保持排队。另向引擎并发发出两次短请求。 |
-| 9 故障恢复 | 终止本轮容器，核对退出码 137，向私有库回报失败，观察释放。原排队任务重新获得全套设备，再做可见性和 CUDA 验证。此处验证设备复用，Worker 崩溃与租约另见[进程演练](observatory-process-drill.md)。 |
+| 9 故障恢复 | 终止本轮容器，核对退出码 137，向私有库回报失败，观察释放。原排队任务重新获得全套设备，在新容器中重做 CUDA 计算、模型加载、逐卡占用核验和普通推理。第二轮缺少有效生成结果将阻止通过。脚本显式回报故障，Worker 崩溃与租约另见[进程演练](observatory-process-drill.md)。 |
 | 10 Observatory | 通过真实项目权限依赖和 ASGI 设备接口检查各阶段的库存、绑定、来源和释放。该私有进程注入测试主体，不提供可外部连接的认证入口。 |
-| 11 报告 | 每阶段即时写入脱敏 `samples.jsonl`，结束生成 `report.md`。成功只标记 PENDING_REVIEW。复核镜像、模型摘要、设备别名与执行链后再人工判断证据等级。 |
+| 11 报告 | 每阶段即时写入脱敏 `samples.jsonl`，结束生成 `report.md`。两轮模型证据按 cycle 区分。成功只标记 PENDING_REVIEW。若指标缺失、标签不符、只有零值或未见回零，记录 disconnect-idle-unknown，继续恢复演练和清理，最终标记 NOT_VERIFIED 并返回 1。复核镜像、模型摘要、设备别名与执行链后再人工判断证据等级。 |
 | 12 清理 | 仅删除本轮带随机运行标识的容器及匿名卷。先按标签和完整 ID 核验归属，保留报告、镜像和模型。清理未确认时报告失败。 |
 
 可用 `tail -f ./o6-single/samples.jsonl` 观察阶段变化。普通 SIGTERM 及 Ctrl+C 会进入清理流程。SIGKILL、掉电或 Docker 故障可能使清理中断，此时先从首行取得 run_id，再用 `docker --host unix:///var/run/docker.sock ps -a --filter "label=mini.observatory.o6=$RUN_ID" --no-trunc` 核对本轮遗留容器。确认名称、标签与 ID 全部一致后在测试机按完整 ID 清理，不要执行全局 prune。

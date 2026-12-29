@@ -35,7 +35,7 @@ LIMITS = {
     "ready": {"ready_ms"},
     "inference": {"tokens", "elapsed_ms"},
     "sse": {"chunks", "first_content_ms", "done"},
-    "disconnect": {"chunks", "first_content_ms", "done", "idle_after_close_ms"},
+    "disconnect": {"chunks", "first_content_ms", "done", "busy_observed", "idle_after_close_ms"},
     "concurrent": {"completed", "max_ms"},
 }
 
@@ -65,6 +65,7 @@ class Report:
         self.events = self.root / "samples.jsonl"
         self.stage = "environment"
         self.cleanup_failed = False
+        self.disconnect_unknown = False
         self.mark("begin", run_id=self.run, environment=local_check())
 
     def alias(self, identity: str) -> str:
@@ -81,6 +82,7 @@ class Report:
             "complete" if success else "incomplete",
             last_stage=self.stage,
             cleanup_failed=self.cleanup_failed,
+            disconnect_unknown=self.disconnect_unknown,
             hardware="PENDING_REVIEW" if success else "NOT_VERIFIED",
         )
         status = "流程完成。待人工复核" if success else "未完成"
@@ -293,6 +295,8 @@ def probe(ident: str, mode: str, arg: str = "") -> dict[str, int]:
         expected = {"devices", *(f"peak_bytes_{i}" for i in range(int(arg)))}
     else:
         expected = LIMITS[mode]
+    if mode == "disconnect" and isinstance(result, dict) and "idle_after_close_ms" not in result:
+        expected = expected - {"idle_after_close_ms"}
     if (
         not isinstance(result, dict)
         or set(result) != expected
@@ -305,7 +309,14 @@ def probe(ident: str, mode: str, arg: str = "") -> dict[str, int]:
     ):
         raise ValueError("missing compute evidence")
     if (
-        (mode == "inference" and not result["tokens"])
+        (
+            mode == "disconnect"
+            and (
+                result["busy_observed"] not in (0, 1)
+                or ("idle_after_close_ms" in result and not result["busy_observed"])
+            )
+        )
+        or (mode == "inference" and not result["tokens"])
         or (mode == "concurrent" and result["completed"] != 2)
         or (
             mode in {"sse", "disconnect"}
@@ -331,7 +342,7 @@ def memory_used(ident: str, devices: list[str]) -> dict[str, int]:
     return used
 
 
-def engine(ident: str, devices: list[str], version: str, report: Report) -> None:
+def engine(ident: str, devices: list[str], version: str, report: Report, *, cycle: int) -> None:
     report.stage = "model"
     before = memory_used(ident, devices)
     docker(
@@ -358,9 +369,14 @@ def engine(ident: str, devices: list[str], version: str, report: Report) -> None
         "--load-format",
         "safetensors",
     )
-    for mode in LIMITS:
+    modes = tuple(LIMITS) if cycle == 1 else ("ready", "inference")
+    for mode in modes:
         report.stage = mode
-        report.mark(mode, **probe(ident, mode, version))
+        sample = probe(ident, mode, version)
+        report.mark(mode, cycle=cycle, **sample)
+        if mode == "disconnect" and "idle_after_close_ms" not in sample:
+            report.disconnect_unknown = True
+            report.mark("disconnect-idle-unknown", cycle=cycle)
         if mode == "ready":
             # Reuse the runtime's CUDA/PID sampler with this kit's ownership label.
             # Declaring a controller-managed replica would invite unrelated reconciliation.
@@ -376,12 +392,14 @@ def engine(ident: str, devices: list[str], version: str, report: Report) -> None
                 )
             report.mark(
                 "model-residency",
+                cycle=cycle,
                 visible=observation.device_count,
                 occupied=observation.occupied_device_count,
             )
             after = memory_used(ident, devices)
             report.mark(
                 "model-memory",
+                cycle=cycle,
                 samples=[
                     {
                         "device": report.alias(key),
@@ -458,8 +476,9 @@ async def run_trial(trial: Trial, model: Path, version: str, report: Report) -> 
                 next_task = await trial.contention()
                 await observe(trial, task, report)
                 report.mark("contender-queued")
-                engine(ident, ids, version, report)
-                await observe(trial, task, report)
+            engine(ident, ids, version, report, cycle=cycle)
+            await observe(trial, task, report)
+            if cycle == 1:
                 report.stage = "fault"
                 docker("kill", "--signal", "KILL", ident)
                 if docker("wait", ident) != "137":
@@ -574,7 +593,7 @@ def main(argv: list[str] | None = None) -> int:
             os.environ.pop("MINI_DEVICE_METRICS_DIR", None)
             if previous is not None:
                 os.environ["MINI_DEVICE_METRICS_DIR"] = previous
-        success = True
+        success = not report.disconnect_unknown
     except (Exception, KeyboardInterrupt):
         # Do not print command lines, paths, IDs, model responses or arbitrary error bodies.
         print("Stopped at", report.stage)

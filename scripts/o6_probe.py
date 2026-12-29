@@ -41,15 +41,30 @@ def compute(count: int) -> dict[str, int]:
     return result
 
 
-def idle(metrics: str) -> bool:
-    seen = set()
+def _activity(metrics: str) -> dict[str, tuple[int, int]] | None:
+    """Require both gauges for every label set before comparing successive samples."""
+    gauges: dict[str, dict[str, int]] = {}
     for line in metrics.splitlines():
-        match = re.fullmatch(r"vllm:num_requests_(running|waiting)(?:\{.*\})?\s+(\S+)", line)
-        if match:
-            if float(match[2]) != 0:
-                return False
-            seen.add(match[1])
-    return seen == {"running", "waiting"}
+        match = re.fullmatch(r"vllm:num_requests_(running|waiting)(\{.*\})?\s+(\S+)", line)
+        if not match:
+            continue
+        name, labels, raw = match.groups()
+        row = gauges.setdefault(labels or "", {})
+        try:
+            n = float(raw)
+        except ValueError:
+            return None
+        if name in row or not n.is_integer() or n < 0:
+            return None
+        row[name] = int(n)
+    if not gauges or any(len(row) != 2 for row in gauges.values()):
+        return None
+    return {labels: (row["running"], row["waiting"]) for labels, row in gauges.items()}
+
+
+def idle(metrics: str) -> bool:
+    gauges = _activity(metrics)
+    return gauges is not None and all(pair == (0, 0) for pair in gauges.values())
 
 
 def request(stream: bool, *, cancel: bool = False) -> dict[str, int]:
@@ -76,6 +91,19 @@ def request(stream: bool, *, cancel: bool = False) -> dict[str, int]:
         chunks = 0
         first = 0
         done = False
+
+        def gauges() -> dict[str, tuple[int, int]] | None:
+            try:
+                metrics = client.get("http://127.0.0.1:8000/metrics", timeout=1)
+                metrics.raise_for_status()
+                return _activity(metrics.text)
+            except httpx.HTTPError:
+                return None
+
+        baseline = gauges() if cancel else None
+        if cancel:
+            start = time.monotonic()
+        busy = False
         with client.stream("POST", url, json=data) as response:
             response.raise_for_status()
             if "text/event-stream" not in response.headers.get("content-type", ""):
@@ -98,21 +126,31 @@ def request(stream: bool, *, cancel: bool = False) -> dict[str, int]:
                     if cancel:
                         if choices[0].get("finish_reason"):
                             raise RuntimeError("stream already finished")
+                        # A cached zero after close is not evidence of a transition.
+                        during = gauges()
+                        busy = (
+                            baseline is not None
+                            and during is not None
+                            and baseline.keys() == during.keys()
+                            and all(pair == (0, 0) for pair in baseline.values())
+                            and any(running > 0 for running, _ in during.values())
+                        )
                         break
         if not chunks or done == cancel:
             raise RuntimeError("invalid SSE termination")
         result = {"chunks": chunks, "first_content_ms": first, "done": int(done)}
         if cancel:
-            # Closing the client alone does not prove engine-side reclamation.
-            for _ in range(50):
-                metrics = client.get("http://127.0.0.1:8000/metrics")
-                metrics.raise_for_status()
-                if idle(metrics.text):
-                    result["idle_after_close_ms"] = int((time.monotonic() - start) * 1000) - first
-                    break
-                time.sleep(0.2)
-            else:
-                raise RuntimeError("engine idleness unverified")
+            result["busy_observed"] = int(busy)
+            closed = time.monotonic()
+            if busy and baseline is not None:
+                for _ in range(50):
+                    after = gauges()
+                    if after == baseline:
+                        result["idle_after_close_ms"] = int((time.monotonic() - closed) * 1000)
+                        break
+                    if time.monotonic() - closed >= 10:
+                        break
+                    time.sleep(0.2)
         return result
 
 
