@@ -6,11 +6,11 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from urllib.parse import urlsplit
 
-from sqlalchemy import Select, func, or_, select
+from sqlalchemy import ColumnElement, Select, and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.pagination import CursorKey
-from core.enums import AcceleratorVendor, RuntimeType
+from core.enums import AcceleratorVendor, RuntimeType, WorkerStatus
 from core.kubernetes_names import validate_kubernetes_dns_subdomain
 from models.service import (
     ModelService,
@@ -41,6 +41,31 @@ NONTERMINAL_REPLICA_STATUSES = ACTIVE_REPLICA_STATUSES | {
     ReplicaStatus.DRAINING,
     ReplicaStatus.STOPPING,
 }
+
+
+def docker_gpu_service() -> ColumnElement[bool]:
+    return and_(
+        ModelService.runtime == ServingRuntime.VLLM,
+        ModelService.runtime_type == RuntimeType.DOCKER,
+        ModelService.gpu_count > 0,
+    )
+
+
+def live_gpu_lease(session: AsyncSession) -> ColumnElement[bool]:
+    """Use wall time, even inside a transaction which waited for placement locks."""
+    lease = ServiceReplica.lease_expires_at
+    if session.get_bind().dialect.name == "postgresql":
+        unexpired = lease > func.clock_timestamp()
+    else:
+        # SQLite CURRENT_TIMESTAMP loses fractions of a second.
+        unexpired = func.julianday(lease) > func.julianday("now")
+    # Dedicated vLLM workers are DRAINING to prevent batch placements.
+    return and_(
+        unexpired,
+        select(Worker.id)
+        .where(Worker.id == ServiceReplica.worker_id, Worker.status != WorkerStatus.OFFLINE)
+        .exists(),
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -227,7 +252,7 @@ class ServiceRepository:
         if project_id is not None:
             query = query.where(ModelService.project_id == project_id)
         if for_update:
-            query = query.with_for_update()
+            query = query.with_for_update().execution_options(populate_existing=True)
         return await session.scalar(query)
 
     @staticmethod
@@ -1118,21 +1143,39 @@ class ServiceRepository:
         )
         if service is None or service.desired_replicas == 0:
             return None
-        replicas = list(
-            await session.scalars(
-                select(ServiceReplica)
-                .where(
-                    ServiceReplica.service_id == service.id,
-                    ServiceReplica.generation == service.generation,
-                    ServiceReplica.status == ReplicaStatus.RUNNING,
-                    ServiceReplica.health == ReplicaHealth.HEALTHY,
-                    ServiceReplica.endpoint_url.is_not(None),
-                    ServiceReplica.endpoint_url != "",
-                    ServiceReplica.execution_id.is_not(None),
-                )
-                .order_by(ServiceReplica.ordinal, ServiceReplica.id)
+        query = (
+            select(ServiceReplica)
+            .where(
+                ServiceReplica.service_id == service.id,
+                ServiceReplica.generation == service.generation,
+                ServiceReplica.status == ReplicaStatus.RUNNING,
+                ServiceReplica.health == ReplicaHealth.HEALTHY,
+                ServiceReplica.endpoint_url.is_not(None),
+                ServiceReplica.endpoint_url != "",
+                ServiceReplica.execution_id.is_not(None),
             )
+            .order_by(ServiceReplica.ordinal, ServiceReplica.id)
+            .execution_options(populate_existing=True)
         )
+        gpu = (
+            service.runtime == ServingRuntime.VLLM
+            and service.runtime_type == RuntimeType.DOCKER
+            and service.gpu_count > 0
+        )
+        if gpu:
+            query = query.with_for_update()
+        replicas = list(await session.scalars(query))
+        if gpu and replicas:
+            # A WHERE predicate on SELECT FOR UPDATE can run before the lock wait.
+            # Re-read ownership after acquiring the replica rows, before accounting.
+            live = set(
+                await session.scalars(
+                    select(ServiceReplica.id).where(
+                        ServiceReplica.service_id == service.id, live_gpu_lease(session)
+                    )
+                )
+            )
+            replicas = [replica for replica in replicas if replica.id in live]
         if not replicas:
             return None
         replica = replicas[service.round_robin_cursor % len(replicas)]
@@ -1334,7 +1377,7 @@ async def _worker_session_matches(
         return True
     if worker_id is None:
         raise ValueError("worker_id is required when worker_session_id is provided")
-    worker = await session.get(Worker, worker_id, with_for_update=True)
+    worker = await session.get(Worker, worker_id, with_for_update=True, populate_existing=True)
     return worker is not None and worker.worker_session_id == worker_session_id
 
 

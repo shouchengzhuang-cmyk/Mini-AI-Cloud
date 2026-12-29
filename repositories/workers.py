@@ -3,15 +3,17 @@ from __future__ import annotations
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.pagination import TextCursorKey
 from core.accelerators import kind_for_vendor, vendor_kind_is_compatible
 from core.enums import AcceleratorKind, AcceleratorVendor, WorkerStatus
 from models.scheduling import GPUDevice, ReservationGPUDevice
+from models.service import ModelService, ServiceReplica
 from models.worker import Worker
 from repositories.clock import database_utcnow
+from repositories.services import docker_gpu_service
 
 
 class WorkerRepository:
@@ -34,7 +36,7 @@ class WorkerRepository:
         runtime_types: list[str] | None = None,
         taints: list[dict[str, str]] | None = None,
     ) -> Worker:
-        worker = await session.get(Worker, worker_id, with_for_update=True)
+        worker = await session.get(Worker, worker_id, with_for_update=True, populate_existing=True)
         now = await database_utcnow(session)
         if worker is None:
             session_id = worker_session_id or uuid.uuid4()
@@ -68,8 +70,44 @@ class WorkerRepository:
             session.add(worker)
             return worker
 
+        session_id = worker_session_id or uuid.uuid4()
+        if worker.worker_session_id != session_id:
+            # Replica rows carry a Worker ID but not its session. Fence old GPU
+            # leases atomically with takeover, even if both sessions started in
+            # the same second. Cleanup remains the controller's responsibility.
+            # Match the Gateway's replica lock order within each service. Never
+            # lock a service after its replicas or wait for a Worker from a route.
+            owned = list(
+                await session.scalars(
+                    select(ServiceReplica.id)
+                    .where(
+                        ServiceReplica.worker_id == worker_id,
+                        ServiceReplica.service_id.in_(
+                            select(ModelService.id).where(docker_gpu_service())
+                        ),
+                        ServiceReplica.execution_id.is_not(None),
+                        ServiceReplica.lease_expires_at > now,
+                    )
+                    .order_by(
+                        ServiceReplica.service_id,
+                        ServiceReplica.generation,
+                        ServiceReplica.ordinal,
+                        ServiceReplica.id,
+                    )
+                    .with_for_update()
+                )
+            )
+            if owned:
+                await session.execute(
+                    update(ServiceReplica)
+                    .where(ServiceReplica.id.in_(owned))
+                    .values(
+                        lease_expires_at=now, version=ServiceReplica.version + 1, updated_at=now
+                    )
+                    .execution_options(synchronize_session="fetch")
+                )
         worker.hostname = hostname
-        worker.worker_session_id = worker_session_id or uuid.uuid4()
+        worker.worker_session_id = session_id
         worker.node_name = node_name or hostname
         worker.runtime_types = runtime_types or ["docker"]
         worker.taints = taints or []
