@@ -219,3 +219,43 @@ async def test_fast_reconnect_never_reuses_registered_descriptors(port: int) -> 
         link = net._links["r1"]
         await net.detach("r1")
         assert not link.active and not link.resetting
+
+
+async def test_cancelled_exit_still_releases_proxy_and_preserves_cancellation(port: int) -> None:
+    network = Network()
+
+    async def exit_during_cleanup() -> None:
+        async with network:
+            await network.attach("r1", port)
+            task = asyncio.current_task()
+            assert task
+            asyncio.get_running_loop().call_soon(task.cancel)
+
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.create_task(exit_during_cleanup())
+        assert not network._links
+    finally:
+        if network._links:
+            await network.__aexit__()
+
+
+async def test_detach_on_cancel_removes_route_and_propagates(
+    port: int, binary: Path | None
+) -> None:
+    async with Network(binary) as network:
+        await network.attach("r1", port)
+        link = network._links["r1"]
+
+        async def detach() -> None:
+            task = asyncio.current_task()
+            assert task
+            asyncio.get_running_loop().call_soon(task.cancel)
+            await network.detach("r1")
+
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.create_task(detach())
+        assert not network._links
+        assert link.listener is None and not link.active
+        # A cancelled scale-down must not leave a stale proxy or kill the sidecar.
+        await _roundtrip(await network.attach("r1", port))

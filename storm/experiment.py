@@ -70,7 +70,7 @@ class Experiment:
         self.unapplied = 0
         self.scales = 0
         self.engine_receipts: dict[str, Record] = {}
-        self.metadata = dict(
+        self.metadata: Record = dict(
             format=FORMAT,
             run_id=self.run_id,
             created_at=datetime.now(UTC).isoformat(),

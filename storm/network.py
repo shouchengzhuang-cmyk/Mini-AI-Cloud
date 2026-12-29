@@ -6,7 +6,6 @@ import re
 import socket
 import struct
 import sys
-from contextlib import suppress
 from pathlib import Path
 from typing import Self
 
@@ -39,6 +38,19 @@ def _close(sock: socket.socket, *, reset: bool = False) -> None:
         pass
     finally:
         sock.close()
+
+
+async def _finish_cleanup(cleanup: asyncio.Task[None]) -> None:
+    """Keep ownership through teardown, then propagate caller cancellation."""
+    cancellation = None
+    while not cleanup.done():
+        try:
+            await asyncio.shield(cleanup)
+        except asyncio.CancelledError as exc:
+            cancellation = exc
+    cleanup.result()
+    if cancellation is not None:
+        raise cancellation
 
 
 class _Link:
@@ -146,8 +158,9 @@ class _Link:
         try:
             if accept:
                 accept.cancel()
-                with suppress(asyncio.CancelledError):
-                    await accept
+                await asyncio.gather(accept, return_exceptions=True)
+                if not accept.cancelled():
+                    accept.result()
         finally:
             if self.listener:
                 self.listener.close()
@@ -183,12 +196,22 @@ class Network:
             return self
 
     async def __aexit__(self, *args: object) -> None:
+        await _finish_cleanup(asyncio.create_task(self._close()))
+
+    async def _close(self) -> None:
         async with self._lock:
             self._open = False
-            if self._sidecar:
-                await self._sidecar.close()
-            await asyncio.gather(*(link.close() for link in self._links.values()))
-            self._links.clear()
+            try:
+                if self._sidecar:
+                    await self._sidecar.close()
+            finally:
+                results = await asyncio.gather(
+                    *(link.close() for link in self._links.values()), return_exceptions=True
+                )
+                self._links.clear()
+                for result in results:
+                    if isinstance(result, BaseException):
+                        raise result
 
     def _check(self, replica_id: str) -> None:
         if not self._open:
@@ -229,10 +252,13 @@ class Network:
         async with self._lock:
             self._check(replica_id)
             if link := self._links.get(replica_id):
-                if self._sidecar:
-                    await self._sidecar.request("DELETE", f"/proxies/{replica_id}")
-                await link.close()
-                del self._links[replica_id]
+                await _finish_cleanup(asyncio.create_task(self._detach(replica_id, link)))
+
+    async def _detach(self, replica_id: str, link: _Link) -> None:
+        if self._sidecar:
+            await self._sidecar.request("DELETE", f"/proxies/{replica_id}")
+        await link.close()
+        del self._links[replica_id]
 
     async def inject(self, replica_id: str, fault_id: str, kind: str) -> None:
         if kind != "disconnect" and kind not in _TOXICS:
