@@ -1,6 +1,7 @@
 """Disposable Docker test driver. Run via scripts/observatory_drill.sh only."""
 
 import asyncio
+import gc
 import os
 import statistics
 import sys
@@ -167,7 +168,7 @@ async def _read(db: Database) -> None:
     )
 
 
-async def _pair(*roles: str) -> None:
+async def _run_roles(*roles: str) -> None:
     jobs = [
         await asyncio.create_subprocess_exec(
             sys.executable, "-m", "scripts.observatory_evidence_drill", role
@@ -175,7 +176,7 @@ async def _pair(*roles: str) -> None:
         for role in roles
     ]
     exits = await asyncio.gather(*(p.wait() for p in jobs))
-    assert exits == [0, 0], exits
+    assert exits == [0] * len(roles), exits
 
 
 async def _publish(db: Database) -> None:
@@ -197,29 +198,60 @@ async def _publish(db: Database) -> None:
             )
     for _ in range(6):
         await submit(db)
-    await _pair("sched-a", "sched-b")
-    await _pair("api", "api")
+    await _run_roles("sched-a", "sched-b")
+    await _run_roles("api", "api")
 
 
-async def _bench(db: Database) -> None:
-    rec = DecisionRecorder(redis_url=REDIS)
-    modes = [scheduler(db, "baseline", None), scheduler(db, "observed", rec)]
-    samples: list[list[float]] = [[], []]
-    for i in range(101):
-        for mode in [i % 2, 1 - i % 2]:
+async def _bench(db: Database, mode: str) -> None:
+    # Each arm owns a fresh interpreter. An alternating loop in one process
+    # repeatedly charged collections triggered by both arms to the same arm.
+    rec = DecisionRecorder(redis_url=REDIS) if mode == "redis" else None
+    instance = scheduler(db, mode, rec)
+    samples: list[float] = []
+    full_gc = 0
+    peer = "baseline" if rec else "redis"
+    starts = mode == ("redis" if os.getenv("MINI_BENCH_REVERSE") == "1" else "baseline")
+    gate = Redis.from_url(REDIS)
+    try:
+        # AB, BA, AB ... in separate processes sharing the same growing queue.
+        # Hand off between the two turns of each pair, outside the timed interval.
+        for i in range(105):
+            first = starts == (i % 2 == 0)
+            if not first:
+                assert gate.blpop(f"bench:{mode}", timeout=30)
             await submit(db)
+            count = gc.get_stats()[2]["collections"]
             before = time.perf_counter()
-            result = await modes[mode].run_once()
+            result = await instance.run_once()
             elapsed = 1000 * (time.perf_counter() - before)
             assert result.placed
-            if i:
-                samples[mode].append(elapsed)
-    rec.close()
-    for name, values in zip(("baseline", "redis"), samples, strict=True):
-        print(
-            f"{name} n={len(values)} median={statistics.median(values):.2f}ms "
-            f"p95={sorted(values)[94]:.2f}ms"
-        )
+            if i >= 5:
+                samples.append(elapsed)
+                full_gc += gc.get_stats()[2]["collections"] - count
+            if first:
+                gate.rpush(f"bench:{peer}", "go")
+    finally:
+        gate.close()
+        if rec:
+            rec.close()
+    if rec:
+        async with db.session() as session:
+            rows = (
+                await session.scalars(
+                    select(PlacementAttempt).where(PlacementAttempt.scheduler_id == mode)
+                )
+            ).all()
+        reader = DecisionRecorder(redis_url=REDIS)
+        try:
+            assert len(rows) == 105
+            assert all(reader.get(PROJECT, row.task_id, row.id) for row in rows)
+        finally:
+            reader.close()
+    print(
+        f"{mode} n={len(samples)} median={statistics.median(samples):.2f}ms "
+        f"p95={sorted(samples)[94]:.2f}ms max={max(samples):.2f}ms full_gc={full_gc}",
+        flush=True,
+    )
 
 
 async def _outage(db: Database) -> None:
@@ -274,10 +306,12 @@ async def main(role: str) -> None:
         if role == "publish":
             await _publish(db)
         elif role == "verify":
-            await _pair("api", "api")
-            await _bench(db)
+            await _run_roles("api", "api")
+            await _run_roles("baseline", "redis")
             await _outage(db)
             _retention()
+        elif role in {"baseline", "redis"}:
+            await _bench(db, role)
         elif role == "api":
             await _read(db)
         elif role in {"sched-a", "sched-b"}:

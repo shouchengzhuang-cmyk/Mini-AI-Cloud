@@ -32,7 +32,7 @@ for _ in {1..100}; do
   sleep 0.2
 done
 invoke() {
-  docker exec -e MINI_ISOLATED_DRILL=1 "$app" python -m scripts.observatory_evidence_drill "$@"
+  docker exec -e MINI_ISOLATED_DRILL=1 -e MINI_BENCH_REVERSE="${MINI_BENCH_REVERSE:-0}" "$app" python -m scripts.observatory_evidence_drill "$@"
 }
 if [[ "${1:-evidence}" == evidence ]]; then
   invoke publish

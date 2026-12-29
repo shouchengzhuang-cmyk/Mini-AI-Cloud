@@ -227,31 +227,73 @@ class DecisionRecorder:
     ) -> None:
         """Watch only this candidate transaction, without flushing or issuing SQL."""
         try:
-            project_id, task_id = uuid.UUID(task.project_id), uuid.UUID(task.id)
-            snapshot = _snapshot(task, workers, ranked, rejected)
-            transaction = session.sync_session.get_transaction()
-            attempt_id: uuid.UUID | None = None
-
-            @event.listens_for(session.sync_session, "after_flush")
-            def identify(db: Session, _context: object) -> None:
-                # PlacementAttempt.id is generated at flush. The placement savepoint
-                # may flush many other rows before the outer transaction commits.
-                nonlocal attempt_id
-                if db.in_nested_transaction() or db.get_transaction() is not transaction:
-                    return
-                for row in db.new:
-                    if isinstance(row, PlacementAttempt) and row.task_id == task_id:
-                        attempt_id = row.id
-
-            @event.listens_for(session.sync_session, "after_commit")
-            def publish(db: Session) -> None:
-                if db.in_nested_transaction() or db.get_transaction() is not transaction:
-                    return
-                if attempt_id is not None:
-                    try:
-                        self._store((project_id, task_id, attempt_id), snapshot)
-                    except Exception:
-                        _LOG.warning("decision observer dropped a committed snapshot")
-
+            db = session.sync_session
+            transaction = db.get_transaction()
+            if transaction is None:
+                return
+            if not event.contains(db, "after_flush", _identify):
+                event.listen(db, "after_flush", _identify)
+                event.listen(db, "after_commit", _publish)
+                event.listen(db, "after_transaction_end", _discard)
+            db.info[_PENDING] = _Pending(
+                self,
+                transaction,
+                uuid.UUID(task.project_id),
+                uuid.UUID(task.id),
+                _snapshot(task, workers, ranked, rejected),
+            )
         except Exception:
             _LOG.warning("decision observer could not attach to this attempt")
+
+
+# One candidate per outer transaction. Share callbacks across sessions instead of
+# retaining a chain of closures, transactions and snapshots on a reused session.
+_PENDING = "mini.observatory.pending"
+
+
+@dataclass(slots=True)
+class _Pending:
+    recorder: DecisionRecorder
+    transaction: object
+    project_id: uuid.UUID
+    task_id: uuid.UUID
+    snapshot: DecisionSnapshot
+    attempt_id: uuid.UUID | None = None
+
+
+def _identify(db: Session, _context: object) -> None:
+    pending: _Pending | None = db.info.get(_PENDING)
+    if (
+        pending is None
+        or pending.attempt_id is not None
+        or db.in_nested_transaction()
+        or db.get_transaction() is not pending.transaction
+    ):
+        return
+    for row in db.new:
+        if isinstance(row, PlacementAttempt) and row.task_id == pending.task_id:
+            pending.attempt_id = row.id
+            break
+
+
+def _publish(db: Session) -> None:
+    pending: _Pending | None = db.info.get(_PENDING)
+    if (
+        pending is None
+        or pending.attempt_id is None
+        or db.in_nested_transaction()
+        or db.get_transaction() is not pending.transaction
+    ):
+        return
+    try:
+        pending.recorder._store(
+            (pending.project_id, pending.task_id, pending.attempt_id), pending.snapshot
+        )
+    except Exception:
+        _LOG.warning("decision observer dropped a committed snapshot")
+
+
+def _discard(db: Session, transaction: object) -> None:
+    pending: _Pending | None = db.info.get(_PENDING)
+    if pending is not None and transaction is pending.transaction:
+        del db.info[_PENDING]

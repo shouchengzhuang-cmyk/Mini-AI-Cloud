@@ -321,6 +321,41 @@ async def test_rollback_does_not_publish_snapshot(
         assert await session.scalar(select(PlacementAttempt.id)) is None
 
 
+async def test_reused_session_releases_observations_after_commit_and_rollback(db: Database) -> None:
+    recorder = DecisionRecorder()
+    task_id = await _task(db)
+    async with db.session() as session:
+        dispatch = session.sync_session.dispatch
+        for i in range(12):
+            task = await session.get(Task, task_id)
+            assert task is not None
+            recorder.observe(session, task_snapshot(task), [], [], {})
+            row = PlacementAttempt(
+                task_id=task_id,
+                scheduler_id="reuse",
+                policy="spread",
+                outcome="rejected",
+                effective_priority=50,
+            )
+            session.add(row)
+            await session.flush()
+            key = row.id
+            if i % 2:
+                await session.commit()
+            else:
+                await session.rollback()
+            assert (recorder.get(PROJECT, task_id, key) is not None) == bool(i % 2)
+            assert "mini.observatory.pending" not in session.info
+            counts = (
+                len(dispatch.after_flush),
+                len(dispatch.after_commit),
+                len(dispatch.after_transaction_end),
+            )
+            if not i:
+                original = counts
+            assert counts == original
+
+
 async def test_observer_failure_does_not_change_placement(
     db: Database, monkeypatch: pytest.MonkeyPatch
 ) -> None:
