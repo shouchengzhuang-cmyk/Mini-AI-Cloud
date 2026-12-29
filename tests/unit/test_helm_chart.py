@@ -68,7 +68,9 @@ def test_chart_keeps_inventory_and_workload_rbac_bounded() -> None:
     assert 'resources: ["*"]' not in templates
     assert "hostPath:" not in templates
     assert "privileged: true" not in templates
-    assert 'resources: ["services"]' in templates
+    assert 'resources: ["services"]' not in templates
+    assert "name: mini-ai-cloud-serving-pods" in templates
+    assert "clusterIP: None" in templates
     assert 'apiGroups: ["batch"]' in templates
     assert 'resources: ["jobs"]' in templates
     assert 'verbs: ["create", "delete", "get", "list", "patch", "watch"]' in templates

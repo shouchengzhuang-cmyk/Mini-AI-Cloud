@@ -132,7 +132,6 @@ def _assert_security(documents: list[dict[str, Any]]) -> None:
     expected_control = {
         (("",), ("pods",), ("create", "delete", "get", "list", "watch")),
         (("",), ("pods/status",), ("get",)),
-        (("",), ("services",), ("create", "delete", "get", "list")),
     }
     expected_worker = {
         (("",), ("pods",), ("create", "delete", "get", "list", "watch")),
@@ -283,6 +282,7 @@ def _assert_runtime_profiles(documents: list[dict[str, Any]]) -> None:
 
 
 def validate(helm: str) -> None:
+    _run([helm, "lint", str(CHART)])
     _run([helm, "lint", str(CHART), "--values", str(POSITIVE_VALUES)])
 
     suffix = uuid.uuid4().hex[:8]
