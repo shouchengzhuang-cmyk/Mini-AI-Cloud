@@ -1,0 +1,5 @@
+{"python": "3.12.13", "source": "1a65f7448adfa7866a3d3bde0384ef74b277d08ee82b61c25fa92a6aaf7e720b"}
+{"mode": "fin", "exceptions": [], "ms": 0, "timeout": false, "tasks": 0, "listener_closed": true, "server_active": 0, "waiters": 0, "stranded": 0, "pending": 0}
+{"mode": "rst", "exceptions": [], "ms": 0, "timeout": false, "tasks": 0, "listener_closed": true, "server_active": 0, "waiters": 0, "stranded": 0, "pending": 0}
+{"mode": "half-drain", "exceptions": [{"kind": "ConnectionResetError", "winerror": 10054, "stack": ["_run", "_call_connection_lost"], "proxy": true}], "unread_reply": true, "ms": 1000, "timeout": true, "tasks": 0, "listener_closed": true, "server_active": 1, "waiters": 1, "awaiting": ["Network.detach", "_Link.close", "Server.wait_closed"], "stranded": 1, "pending": 0}
+{"mode": "half-immediate", "exceptions": [{"kind": "ConnectionResetError", "winerror": 10054, "stack": ["_run", "_call_connection_lost"], "proxy": true}], "unread_reply": true, "ms": 1016, "timeout": true, "tasks": 0, "listener_closed": true, "server_active": 1, "waiters": 1, "awaiting": ["Network.detach", "_Link.close", "Server.wait_closed"], "stranded": 1, "pending": 0}

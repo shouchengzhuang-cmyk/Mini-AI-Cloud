@@ -1,0 +1,62 @@
+{
+  "mode": "native",
+  "inputs": {
+    "source": "859a6d9df6a3c9cb77e37397209337a8bdfba38416be5a678116582307f83ce1",
+    "web_index": "1ec1123a33d691718087648d550e202160f30304006d4049d878f0a4ee630c44"
+  },
+  "config": {
+    "nodes": 2,
+    "replicas": 1,
+    "count": 48,
+    "rate": 3.0,
+    "seed": 42
+  },
+  "crash": {
+    "processes": 9,
+    "listening_roles": {
+      "sim": 2,
+      "storm-llmd.exe": 0,
+      "toxiproxy.exe": 0
+    },
+    "listeners": 5,
+    "samples": [
+      {
+        "ms": 109,
+        "active": 6,
+        "listeners": 0
+      },
+      {
+        "ms": 500,
+        "active": 0,
+        "listeners": 0
+      },
+      {
+        "ms": 1000,
+        "active": 0,
+        "listeners": 0
+      },
+      {
+        "ms": 2000,
+        "active": 0,
+        "listeners": 0
+      },
+      {
+        "ms": 4000,
+        "active": 0,
+        "listeners": 0
+      }
+    ],
+    "checkpoint_ok": 3,
+    "checkpoint_watermark": 26,
+    "fallback_count": 0
+  },
+  "restart": {
+    "status": "interrupted",
+    "ok": 3,
+    "watermark": 26,
+    "events": 26,
+    "zip_sha256": "7fa3a37d75310f58e9731dc38548ce4fb384c8d2c5fb1f0cba8c7bd9a8a17674",
+    "fallback_count": 0
+  },
+  "passed": true
+}
