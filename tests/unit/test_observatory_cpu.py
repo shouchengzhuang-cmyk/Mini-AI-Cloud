@@ -37,6 +37,9 @@ def test_runtime_values_are_private_to_the_sandbox() -> None:
                 is local
             )
     for schema in (ServiceCreate, RegisteredModelCreate):
+        runtime = schema.model_json_schema()["properties"]["runtime"]
+        assert runtime["default"] == "vllm"
+        assert set(runtime["enum"]) == {"vllm", "fake"}
         with pytest.raises(ValidationError) as failure:
             schema.model_validate(
                 {

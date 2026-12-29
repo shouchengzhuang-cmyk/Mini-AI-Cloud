@@ -54,3 +54,7 @@ $env:PYTHONUTF8 = '1'
 | 终止并重启模型后描述海洋，SSE | 60f84c15 | 海洋是地球表面最大的生态系统 | 981.475 | 2704.46 | 19 | 7.03 | 304.5% | 501.3 |
 
 首文本以网关识别首个非空 SSE 文本事件为准。取消的网关收尾耗时 2170.327 ms，长于客户端等待时间。重新读取 SQLite 的四个追踪，total_tokens 依次为 61、71、空、53，包含提示与输出。四个请求的持久化追踪均标为 real_cpu，结尾为 released、recorded，查询副本 active_requests 均归零。取消的请求缺少完整用量，不估算生成 token。测试终止模型后观察到 failed 及推理 503，重新启动后成功生成。再次重启整个演示并签发新会话，四个请求的 UUID 均可从历史查询匹配。未在该轮实机测试注入超时。
+
+## OpenAPI 兼容性
+
+响应使用的 ServingRuntime 增加 llama.cpp 枚举值。仅本地 CPU 演示能产生该值，使用穷举分支的客户端对接演示时需处理它。ServiceCreate、RegisteredModelCreate 的 runtime 继续限定 vllm 与 fake，默认值仍为 vllm。两者在 OpenAPI 中用独立的内联枚举表示，以免误向客户端宣告可通过生产接口创建本地模型。生成式 SDK 可能因此产生独立的入参枚举。CLI 契约、生产库约束与已有部署不变。
