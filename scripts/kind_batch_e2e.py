@@ -38,6 +38,11 @@ NETWORK_POLICY_RESOURCE_KIND = "task-deny-all"
 TASK_CONTAINER_NAME = "task"
 
 FINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled", "timed_out", "preempted"})
+# Batch Pods inherit Kubernetes' 30 s default terminationGracePeriodSeconds.
+# PID 1 Python workloads without a SIGTERM handler wait the full 30 s grace
+# period before kubelet sends SIGKILL and Foreground GC deletes the Job, so
+# waiting only 30 s races against normal Kubernetes Pod termination.
+RUNTIME_CLEANUP_TIMEOUT_SECONDS = 90
 _DNS_LABEL = re.compile(r"^[a-z0-9](?:[-a-z0-9]{0,61}[a-z0-9])?$")
 
 
@@ -754,7 +759,11 @@ async def _cleanup_tasks(
             # The Worker owns runtime deletion and applies the execution/UID fences.
             # A terminal task can become visible just before that deletion completes,
             # so wait for the owned cleanup instead of racing it with a second delete.
-            await _wait_runtime_absent(kube, task_id, timeout_seconds=30)
+            await _wait_runtime_absent(
+                kube,
+                task_id,
+                timeout_seconds=RUNTIME_CLEANUP_TIMEOUT_SECONDS,
+            )
         except Exception as exc:
             errors.append(f"task {task_id} Kubernetes cleanup: {type(exc).__name__}: {exc}")
     return [_redact(error, kube.sensitive_values) for error in errors]
