@@ -1,12 +1,16 @@
 # Mini AI Cloud
 
-## STORM 推理集群演练 · 开发分支
+## Mini AI Cloud 0.8.0 × Observatory 0.4.0
 
-通过本地虚拟副本、Mini 的服务放置与 Gateway，观察同一份负载在资源竞争、故障和恢复过程中的变化。支持流式和普通请求、按请求关联证据、双策略对照及 Alibaba PAI 作业样本回放。模型响应由模拟器生成。稳定版 v0.7.1 与 O6 设备运行时保持独立。
+通过本地虚拟副本、Mini 的服务放置与 Gateway，观察同一份负载在资源竞争、故障和恢复过程中的变化。支持流式和普通请求、按请求关联证据、双策略对照及 Alibaba PAI 作业样本回放。模型响应由模拟器生成。O6 增加可选的设备采集、绑定证据和跨重启历史，硬件验证停留在 L2。真实 GPU/NPU 未验证。
 
-[启动、演示与 API](docs/storm.md) · [架构图与上游选择](docs/storm-adr.md) · [实验结果](docs/storm-validation.md) · [依赖与许可](docs/storm-supply-chain.md) · [Observatory 演练台](https://github.com/shouchengzhuang-cmyk/Observatory/blob/storm/platform/docs/storm.md)
+[启动、演示与 API](docs/storm.md) · [架构图与上游选择](docs/storm-adr.md) · [实验结果](docs/storm-validation.md) · [依赖与许可](docs/storm-supply-chain.md) · [Observatory 演练台](https://github.com/shouchengzhuang-cmyk/Observatory/blob/v0.4.0/docs/storm.md)
 
-## Convergence II 稳定版
+[联合安装与回退](docs/convergence-final.md) · [设备时序](docs/o6-telemetry.md) · [撤权与恢复](docs/o6-lifecycle.md) · [硬件验收工具](docs/o6-kit.md)
+
+从 [Observatory v0.4.0](https://github.com/shouchengzhuang-cmyk/Observatory/releases/tag/v0.4.0) 下载联合源码包，解压到新的工作目录。Windows 运行 `.\SETUP.cmd` 准备锁定环境，再用 `.\STORM.cmd demo -Preset 09` 观察复合故障，结束后运行 `.\STORM.cmd stop`。控制面 wheel 不包含演练脚本、前端或运行数据。
+
+## 控制面与既有演示
 
 [Convergence II 联合交付与安全验收](docs/convergence-release.md) · [CPU 启动](docs/observatory-cpu.md)
 
@@ -14,7 +18,7 @@
 
 *An evidence-driven experimental control plane for reliable AI workload scheduling and model serving.*
 
-Python distribution、CLI、Compose project 与默认镜像统一使用 `mini-ai-cloud` / `mini-cloud` 身份；当前准备版本为 `0.7.1`。实际发布状态见 [Releases](https://github.com/shouchengzhuang-cmyk/Mini-AI-Cloud/releases)，发布不执行生产部署。
+Python distribution、CLI、Compose project 与默认镜像统一使用 `mini-ai-cloud` / `mini-cloud` 身份；当前准备版本为 `0.8.0`。实际发布状态见 [Releases](https://github.com/shouchengzhuang-cmyk/Mini-AI-Cloud/releases)，发布不执行生产部署。
 
 Mini AI Cloud 是一个面向 AI 工作负载控制面正确性的轻量级实验平台。它重点研究在并发调度、Worker、Pod、Controller 故障和在线请求缩容时，如何依靠 PostgreSQL 这一状态真相源、lease、execution fencing 与 reconciliation，让任务和模型服务状态收敛。
 

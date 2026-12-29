@@ -6,7 +6,7 @@ STORM 把同一批合成请求交给 Mini 的服务放置、租约和 Gateway �
 
 ## 首次运行
 
-使用两个仓库的 `storm/platform` 分支，分别放在同一父目录下的 `Mini-AI-Cloud` 和 `Observatory`。需要 CPython 3.12、uv、Node.js 24 和 npm。命令从这个父目录执行。不要在生产服务目录运行实验。
+使用 Mini `v0.8.0` 和 Observatory `v0.4.0` 的源码，分别放在同一父目录下的 `Mini-AI-Cloud` 和 `Observatory`。需要 CPython 3.12、uv、Node.js 24 和 npm。命令从这个父目录执行。不要在生产服务目录运行实验。以下目录名仅适用于独立 STORM。联合包的双仓目录与其他启动入口见[联合安装说明](convergence-final.md)。
 
 ```sh
 uv sync --directory Mini-AI-Cloud --locked --python 3.12
