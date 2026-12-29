@@ -33,4 +33,4 @@
 python -m pytest -q tests/unit/test_vllm_gpu_evidence.py tests/unit/test_vllm_replica_runtime.py tests/unit/test_vllm_runtime.py tests/integration/test_vllm_tensor_parallel_e2e.py
 ```
 
-单元测试在独立 Python 子进程中对容器探针注入驱动和命令替身。SQLite 生命周期用例模拟等锁后的时钟推进，未运行真实 PostgreSQL 锁竞争。真实硬件验收仍需在专用机器上记录设备、驱动、镜像摘要和模型版本，核对单卡及多卡进程映射，再验证推理请求、错误注入与回收。未执行的硬件测试不计入当前等级。
+单元测试在独立 Python 子进程中对容器探针注入驱动和命令替身。SQLite 生命周期用例模拟等锁后的时钟推进，另用独立 PostgreSQL 的两条真实行锁竞争测试验证发布和续租均拒绝已过期执行（`scripts/test_live_isolated.sh -q tests/integration/test_o6_lease.py`）。数据库是真实服务，GPU、Docker 客户端和 HTTP 仍为替身。真实硬件验收仍需在专用机器上记录设备、驱动、镜像摘要和模型版本，核对单卡及多卡进程映射，再验证推理请求、错误注入与回收。未执行的硬件测试不计入当前等级。
