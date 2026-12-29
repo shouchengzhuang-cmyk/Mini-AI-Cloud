@@ -14,14 +14,17 @@ import sys
 import time
 import webbrowser
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
+import httpx
 import psutil
 
 from storm.archive import Archive, canonical, digest
-from storm.config import presets
+from storm.config import WATCHDOG, presets
+from storm.traffic import plan
 
 SOURCE = Path(__file__).resolve().parents[1]
 DEFAULT_HOME = SOURCE / ".storm"
@@ -210,16 +213,129 @@ def start(args: argparse.Namespace) -> dict[str, Any]:
             creationflags=0x08000000 if os.name == "nt" else 0,
             start_new_session=os.name != "nt",
         )
+    return _await_start(proc, args, timeout=30)
+
+
+def _await_start(
+    proc: subprocess.Popen[bytes], args: argparse.Namespace, *, timeout: float
+) -> dict[str, Any]:
+    deadline = time.monotonic() + timeout
+    try:
+        while time.monotonic() < deadline:
+            if proc.poll() is not None:
+                raise RuntimeError(f"STORM failed, see {args.home / 'service.log'}")
+            if info := running(args.home):
+                return _reuse(info, args)
+            time.sleep(0.1)
+        raise RuntimeError("startup timed out")
+    except BaseException:
+        # A Windows venv launcher may forward to a second interpreter. Never
+        # target the pid in service.json: it could belong to a concurrent start.
+        if proc.poll() is None:
+            children: list[psutil.Process] = []
+            with suppress(psutil.NoSuchProcess):
+                children = psutil.Process(proc.pid).children(recursive=True)
+            for child in reversed(children):
+                with suppress(psutil.NoSuchProcess):
+                    child.kill()
+            try:
+                proc.wait(timeout=0.5)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=5)
+            _, alive = psutil.wait_procs(children, timeout=5)
+            if alive:
+                raise RuntimeError("STORM startup cleanup incomplete") from None
+        raise
+
+
+def _wait_demo(client: httpx.Client, rid: str, config: dict[str, Any], expected: str) -> None:
+    path = "/api/storm/runs/" + rid
+    deadline = time.monotonic() + WATCHDOG + 25
+    while True:
+        state = client.get(path).raise_for_status().json()
+        if state["run_id"] != rid or state["load_hash"] != expected or state["config"] != config:
+            raise RuntimeError("A/B run identity or load changed")
+        if state["status"] == "completed" and state["consistency"]["ok"]:
+            break
+        if state["status"] not in {"starting", "running", "stopping"}:
+            raise RuntimeError("A/B interrupted, check the current run")
+        if time.monotonic() > deadline:
+            raise TimeoutError("A/B run still pending, check the current run")
+        time.sleep(0.4)
+    # Manual control may have changed the experiment without changing config.
+    after = 0
+    while after < state["watermark"]:
+        page = client.get(path + "/events", params={"after": after}).raise_for_status().json()
+        if not page["events"]:
+            raise RuntimeError("A/B events incomplete")
+        for event in page["events"]:
+            after += 1
+            if event["seq"] != after or event["kind"] == "action":
+                raise RuntimeError("A/B interrupted by manual control or incomplete evidence")
+    if after != state["watermark"]:
+        raise RuntimeError("A/B event count changed")
+
+
+def _demo(client: httpx.Client, url: str, preset: str, open_browser: bool) -> None:
+    data = client.get("/api/storm/catalog").raise_for_status().json()
+    spec = next(x["config"] for x in data["presets"] if x["id"] == preset)
+    pair = preset == "07"
+    expected = digest(plan(spec)) if pair else ""
+    previous = None
+    for policy in ["pack", "spread"] if pair else [spec["policy"]]:
+        if previous:
+            runs = client.get("/api/storm/runs").raise_for_status().json()["runs"]
+            if not runs or runs[0]["run_id"] != previous:
+                raise RuntimeError("A/B interrupted by another run")
+        config = dict(spec, policy=policy)
+        result = (
+            client.post(
+                "/api/storm/runs",
+                json=config,
+                headers={
+                    "Origin": url.removesuffix("/storm"),
+                    "X-Storm-Token": data["token"],
+                    "X-Action-Id": str(uuid4()),
+                },
+            )
+            .raise_for_status()
+            .json()
+        )
+        rid = result["run_id"]
+        print(rid, flush=True)
+        if not previous and open_browser:
+            webbrowser.open(url)
+        if pair:
+            if rid == previous or result["load_hash"] != expected:
+                raise RuntimeError("A/B launch returned unexpected run or load")
+            _wait_demo(client, rid, config, expected)
+            previous = rid
+
+
+def _stop(home: Path, owned: dict[str, Any]) -> None:
     deadline = time.monotonic() + 30
-    while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError(f"STORM failed, see {home / 'service.log'}")
-        if info := running(home):
-            return _reuse(info, args)
+    holders: list[psutil.Process] = []
+    if sys.platform == "win32":
+        # service.json is unlinked before Python closes service.log. A matching
+        # venv forwarder inherits the same handle and can outlive the server.
+        with suppress(psutil.NoSuchProcess):
+            proc = psutil.Process(owned["pid"])
+            if proc.create_time() != owned["start"]:
+                return
+            holders.append(proc)
+            parent = proc.parent()
+            if parent and parent.cmdline()[1:] == proc.cmdline()[1:]:
+                holders.append(parent)
+    (home / "stop").write_text(owned["nonce"], encoding="ascii")
+    while running(home) == owned:
+        if time.monotonic() > deadline:
+            raise RuntimeError("stop timed out; check service.log")
         time.sleep(0.1)
-    proc.terminate()
-    proc.wait(timeout=5)
-    raise RuntimeError("startup timed out")
+    if holders:
+        _, alive = psutil.wait_procs(holders, timeout=max(0, deadline - time.monotonic()))
+        if alive:
+            raise RuntimeError("STORM still exiting; check service.log")
 
 
 def main() -> None:
@@ -248,27 +364,11 @@ def main() -> None:
         url = info["url"]
         print(url, flush=True)
         if args.action == "demo":
-            from uuid import uuid4
-
-            import httpx
-
             with httpx.Client(
                 base_url=url.removesuffix("/storm"), trust_env=False, timeout=15
-            ) as c:
-                data = c.get("/api/storm/catalog").raise_for_status().json()
-                spec = next(x["config"] for x in data["presets"] if x["id"] == args.preset)
-                response = c.post(
-                    "/api/storm/runs",
-                    json=spec,
-                    headers={
-                        "Origin": url.removesuffix("/storm"),
-                        "X-Storm-Token": data["token"],
-                        "X-Action-Id": str(uuid4()),
-                    },
-                )
-                response.raise_for_status()
-                print(response.json()["run_id"])
-        if not args.no_browser:
+            ) as client:
+                _demo(client, url, args.preset, not args.no_browser)
+        elif not args.no_browser:
             webbrowser.open(url)
     elif args.action == "clean":
         with exclusive(home):
@@ -277,12 +377,7 @@ def main() -> None:
         if args.action == "status":
             print(owned_url(owned))
         else:
-            (home / "stop").write_text(owned["nonce"], encoding="ascii")
-            deadline = time.monotonic() + 30
-            while running(home) == owned:
-                if time.monotonic() > deadline:
-                    raise RuntimeError("stop timed out; check service.log")
-                time.sleep(0.1)
+            _stop(home, owned)
             print("STORM stopped")
     else:
         print("STORM not running")

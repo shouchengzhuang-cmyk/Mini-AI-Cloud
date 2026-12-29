@@ -264,9 +264,10 @@ def main() -> None:
         if tree.children(recursive=True):
             raise RuntimeError("child still running after final run")
     # Re-open the persisted results without relying on a process cache.
+    retained = results[-40:]
     with lab() as (new, _):
         with httpx.Client(base_url=new.removesuffix("/storm"), trust_env=False, timeout=10) as c:
-            for row in results[-40:]:
+            for row in retained:
                 rid = row["run_id"]
                 latest = c.get("/api/storm/runs/" + rid).raise_for_status().json()
                 if latest["metrics"] != row["metrics"] or latest["watermark"] != row["events"]:
@@ -275,7 +276,7 @@ def main() -> None:
                     c.get(f"/api/storm/runs/{rid}/export?format=zip").raise_for_status().content,
                     rid,
                 )
-    print(f"{len(results)} checksummed runs verified after restart")
+    print(f"{len(retained)} of {len(results)} checksummed runs verified after restart")
 
 
 if __name__ == "__main__":
