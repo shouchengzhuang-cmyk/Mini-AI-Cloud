@@ -115,4 +115,9 @@ async def observe(
         raise StreamError("missing_usage")
     if count and last is None:
         raise StreamError("missing_content")
+    report["content_chunks"] = report["tokens"]
+    if report["tokens"] != count:
+        # Multi-token chunks do not reveal per-token timings.
+        report["chunk_intervals_ms"] = report["itl_ms"]
+        report["itl_ms"] = []
     report["tokens"] = count

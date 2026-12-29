@@ -7,7 +7,7 @@
 | toxiproxy | [Shopify/toxiproxy](https://github.com/Shopify/toxiproxy/tree/b8b62b6238c22ec86e944a25bdeb4bda05534011) | b8b62b6238c22ec86e944a25bdeb4bda05534011 | 1.27.0 |
 | llm-d-inference-sim | [llm-d/llm-d-inference-sim](https://github.com/llm-d/llm-d-inference-sim/tree/60ea4f3e3e0ae251e7e483d31cece6072d62e809) | 60ea4f3e3e0ae251e7e483d31cece6072d62e809 | 1.27.5 |
 
-在 Mini 根目录执行以下命令。将 SRC 改为两个本地 Git 工作树的共同父目录，输出目录必须尚不存在。示例中的 GOPROXY=off 仅用于本次离线调用，不关闭模块校验。工具本身不设置 GOPROXY，省略该前缀时，Go 可能按调用者已有设置访问模块源。
+在 Mini 根目录执行以下命令。将 SRC 改为两个本地 Git 工作树的共同父目录，输出目录必须尚不存在。工具在构建子进程中强制 GOPROXY=off，沿用模块校验。预热缓存时，需先在各自固定提交目录用对应 Go 版本单独执行 go mod download 和 go mod verify。
 
 ```bash
 SRC=../upstream

@@ -4,6 +4,15 @@
 
 ## 运行
 
+本轮另存了 [138 项带哈希的环境锁](../scripts/aiperf-py312.lock)，适用 Linux x86-64、Python 3.12。主工程没有把压测工具加入服务依赖。准备独立环境需要约 870 MiB 安装空间和额外的下载缓存。请指定新的环境目录。
+
+```bash
+export AIPERF_ENV="$PWD/build/aiperf-env"
+export MINI_PYTHON="$PWD/.venv/bin/python"
+uv venv --python 3.12 "$AIPERF_ENV"
+uv pip sync --only-binary :all: --require-hashes --python "$AIPERF_ENV/bin/python" scripts/aiperf-py312.lock
+```
+
 使用 Linux 或 WSL2。需要支持用户、网络、PID、IPC 和挂载命名空间的内核，安装有 unshare、ip 和两套独立 Python 环境。Mini 环境应能导入 storm.replica 与 storm.traffic。另一套受信环境中必须已安装 PyPI AIPerf 0.15.0。脚本不会安装依赖、下载模型或修改 AIPerf。研究快照的 0.16.0 不是本轮实测版本。
 
 从已集成的 Mini 根目录执行。下例中的两个环境路径分别指向已有的 Mini Python 和 AIPerf 环境目录。结果目录须尚不存在。

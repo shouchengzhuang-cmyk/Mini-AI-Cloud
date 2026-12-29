@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import json
 import os
+import re
 import secrets
 import socket
 import subprocess
@@ -18,12 +19,9 @@ from pathlib import Path
 from typing import Any
 
 import psutil
-import uvicorn
 
-from storm.api import Controller, app_for
-from storm.archive import Archive, canonical
+from storm.archive import Archive, canonical, digest
 from storm.config import presets
-from storm.replica import verify_llmd
 
 SOURCE = Path(__file__).resolve().parents[1]
 DEFAULT_HOME = SOURCE / ".storm"
@@ -80,14 +78,60 @@ def running(home: Path) -> dict[str, Any] | None:
     return None
 
 
-def publish(home: Path, url: str, nonce: str) -> None:
-    info = dict(pid=os.getpid(), start=psutil.Process().create_time(), url=url, nonce=nonce)
+def _configuration(args: argparse.Namespace) -> str:
+    return digest([str(SOURCE), str(args.web.resolve()), bool(args.llmd), bool(args.toxiproxy)])
+
+
+def owned_url(info: dict[str, Any]) -> str:
+    url = str(info.get("url", ""))
+    match = re.fullmatch(r"http://127[.]0[.]0[.]1:([1-9][0-9]{0,4})/storm", url)
+    if match:
+        proc = psutil.Process(info["pid"])
+        args = proc.cmdline()
+        if (
+            proc.create_time() == info["start"]
+            and any(args[i : i + 3] == ["-m", "storm", "serve"] for i in range(len(args) - 2))
+            and any(
+                c.status == psutil.CONN_LISTEN
+                and c.laddr.ip == "127.0.0.1"
+                and c.laddr.port == int(match[1])
+                for c in proc.net_connections(kind="tcp4")
+            )
+        ):
+            return url
+    raise RuntimeError("invalid STORM listener identity")
+
+
+def _reuse(info: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
+    url = owned_url(info)
+    if info.get("configuration") != _configuration(args) or (
+        args.port and url != f"http://127.0.0.1:{args.port}/storm"
+    ):
+        raise RuntimeError(
+            "different web, engine, network or port; stop the current STORM lab first"
+        )
+    return info
+
+
+def publish(home: Path, url: str, nonce: str, configuration: str = "") -> None:
+    info = dict(
+        pid=os.getpid(),
+        start=psutil.Process().create_time(),
+        url=url,
+        nonce=nonce,
+        configuration=configuration,
+    )
     tmp = home / "service.new"
     tmp.write_bytes(canonical(info))
     os.replace(tmp, home / "service.json")
 
 
 async def serve(args: argparse.Namespace) -> None:
+    import uvicorn
+
+    from storm.api import Controller, app_for
+    from storm.replica import verify_llmd
+
     home: Path = args.home
     web: Path = args.web
     if not (web / "index.html").is_file() or not (web / "assets").is_dir():
@@ -118,7 +162,7 @@ async def serve(args: argparse.Namespace) -> None:
             async def startup(self, sockets: list[socket.socket] | None = None) -> None:
                 await super().startup(sockets)
                 if self.started:
-                    publish(home, origin + "/storm", nonce)
+                    publish(home, origin + "/storm", nonce, _configuration(args))
                     print(origin + "/storm", flush=True)
 
             async def on_tick(self, counter: int) -> bool:
@@ -140,7 +184,7 @@ def start(args: argparse.Namespace) -> dict[str, Any]:
     home = args.home
     info = running(home)
     if info:
-        return info
+        return _reuse(info, args)
     cmd = [
         sys.executable,
         "-m",
@@ -171,7 +215,7 @@ def start(args: argparse.Namespace) -> dict[str, Any]:
         if proc.poll() is not None:
             raise RuntimeError(f"STORM failed, see {home / 'service.log'}")
         if info := running(home):
-            return info
+            return _reuse(info, args)
         time.sleep(0.1)
     proc.terminate()
     proc.wait(timeout=5)
@@ -231,7 +275,7 @@ def main() -> None:
             print("Removed completed STORM runs:", Archive(home / "runs").prune(0))
     elif owned := running(home):
         if args.action == "status":
-            print(owned["url"])
+            print(owned_url(owned))
         else:
             (home / "stop").write_text(owned["nonce"], encoding="ascii")
             deadline = time.monotonic() + 30

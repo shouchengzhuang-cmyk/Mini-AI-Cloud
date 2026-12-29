@@ -205,6 +205,9 @@ class RunDatabase(Database):
             return bool(
                 row
                 and worker
+                and row.worker_id == worker.id
+                and row.generation == claim.owner["generation"]
+                and row.service_id == claim.service
                 and worker.status == WorkerStatus.ONLINE
                 and worker.worker_session_id == claim.owner["worker_session_id"]
                 and row.execution_id == claim.owner["execution_id"]

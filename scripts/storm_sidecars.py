@@ -120,6 +120,7 @@ def compile_one(build: Build, upstream: Path, temp: Path, target: str, *, dry_ru
         GIT_NO_LAZY_FETCH="1",
         GOTOOLCHAIN="local",
         GOWORK="off",
+        GOPROXY="off",
         GOMAXPROCS="4",
         CGO_ENABLED="0",
         GOOS=target,

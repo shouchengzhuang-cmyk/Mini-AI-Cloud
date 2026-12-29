@@ -14,6 +14,8 @@ import subprocess
 import sys
 import time
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -120,8 +122,27 @@ def exercise(
                     "events": len(report["events"]),
                     "zip_sha256": hashlib.sha256(blob).hexdigest(),
                 }
-                if len(summary["recovery"]) != len(spec["faults"]):
-                    raise RuntimeError("missing recovery")
+                faults = {
+                    e["detail"]["fault_id"]: e["detail"]
+                    for e in report["events"]
+                    if e["kind"] == "fault"
+                }
+                if (
+                    len(summary["recovery"]) != len(faults)
+                    or len(faults) != len(spec["faults"])
+                    or set(faults)
+                    != {
+                        obj["fault_id"]
+                        for obj in summary["recovery"]
+                        if obj["verified"]
+                        and obj["audit"]["ok"]
+                        and all(
+                            faults[obj["fault_id"]][f] == obj[f]
+                            for f in ("replica_id", "worker_id", "affected", "kind")
+                        )
+                    }
+                ):
+                    raise RuntimeError("missing or unverified fault recovery")
                 if name == "07":
                     if baseline:
                         compare = (
@@ -174,13 +195,13 @@ def main() -> None:
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     home = output / "lab"
 
-    def command(action: str) -> str:
+    @contextmanager
+    def lab() -> Iterator[tuple[str, psutil.Process]]:
         argv = [
             sys.executable,
             "-m",
             "storm",
-            action,
-            "--no-browser",
+            "serve",
             "--web",
             str(args.web.resolve()),
             "--home",
@@ -189,24 +210,61 @@ def main() -> None:
         for option in ("llmd", "toxiproxy"):
             if path := getattr(args, option):
                 argv.extend(["--" + option, str(path.resolve())])
-        return subprocess.run(
-            argv, cwd=MINI, check=True, capture_output=True, text=True, timeout=45
-        ).stdout.strip()
+        with (output / "service.log").open("ab") as log:
+            child = subprocess.Popen(
+                argv, cwd=MINI, stdin=subprocess.DEVNULL, stdout=log, stderr=log
+            )
+        try:
+            limit = time.monotonic() + 45
+            while not (home / "service.json").exists():
+                if child.poll() is not None or time.monotonic() > limit:
+                    raise RuntimeError("startup failed; see service.log")
+                time.sleep(0.05)
+            owner = json.loads((home / "service.json").read_bytes())
+            url = owner["url"]
+            proc = psutil.Process(owner["pid"])
+            tree = psutil.Process(child.pid)
+            match = re.fullmatch(r"http://127[.]0[.]0[.]1:([0-9]+)/storm", url)
+            # On Windows a virtualenv may use a small forwarding process.
+            if not (
+                match
+                and (proc == tree or proc in tree.children(recursive=True))
+                and proc.create_time() == owner["start"]
+                and any(
+                    c.status == psutil.CONN_LISTEN
+                    and c.laddr.ip == "127.0.0.1"
+                    and c.laddr.port == int(match[1])
+                    for c in proc.net_connections(kind="tcp4")
+                )
+            ):
+                raise RuntimeError("unexpected STORM process")
+            yield url, proc
+        finally:
+            if child.poll() is None:
+                try:
+                    subprocess.run(
+                        [sys.executable, "-m", "storm", "stop", "--home", str(home)],
+                        cwd=MINI,
+                        check=True,
+                        capture_output=True,
+                        timeout=40,
+                    )
+                    child.wait(timeout=5)
+                finally:
+                    if child.poll() is None:
+                        for owned in reversed(psutil.Process(child.pid).children(recursive=True)):
+                            with suppress(psutil.NoSuchProcess):
+                                owned.kill()
+                        child.kill()
+                        child.wait(timeout=5)
+                        raise RuntimeError("drill forced shutdown")
 
-    url = command("start")
-    try:
-        owner = json.loads((home / "service.json").read_bytes())
-        if not re.fullmatch(r"http://127\.0\.0\.1:[0-9]+/storm", url) or url != owner["url"]:
-            raise RuntimeError("unexpected STORM address")
-        tree = psutil.Process(owner["pid"])
+    with lab() as (url, tree):
         results = exercise(url.removesuffix("/storm"), output, tree, args.presets)
         if tree.children(recursive=True):
             raise RuntimeError("child still running after final run")
-    finally:
-        command("stop")
-    # Restart without relying on the in-memory cache of the original controller.
-    new = command("start")
-    try:
+    # Re-open the persisted results without relying on a process cache.
+    with lab() as (new, _):
         with httpx.Client(base_url=new.removesuffix("/storm"), trust_env=False, timeout=10) as c:
             for row in results[-40:]:
                 rid = row["run_id"]
@@ -217,8 +275,6 @@ def main() -> None:
                     c.get(f"/api/storm/runs/{rid}/export?format=zip").raise_for_status().content,
                     rid,
                 )
-    finally:
-        command("stop")
     print(f"{len(results)} checksummed runs verified after restart")
 
 
