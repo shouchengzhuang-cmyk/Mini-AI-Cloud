@@ -276,12 +276,22 @@ async def _outage(db: Database) -> None:
     rec.close()
     reader = DecisionRecorder(redis_url=REDIS)
     async with client(db, reader) as api:
-        for task, available in ((lost, False), (restored, True)):
+        for task in (lost, restored):
             item = (await api.get(f"/api/v1/observatory/tasks/{task}/decisions")).json()["items"][0]
+            # CLIENT PAUSE queues received commands. A timed-out EVAL may still execute
+            # after resume. Compare against storage rather than inferring a lost write.
+            ident = uuid.UUID(item["id"])
+            stored = reader.lookup(PROJECT, task, [ident])
+            assert stored is not None
+            available = ident in stored
             assert (item["snapshot"] is not None) == available
             assert bool(item["snapshot_gap"]) != available
+            if task == restored:
+                assert available
+            else:
+                print(f"paused snapshot persisted={available}")
     reader.close()
-    print(f"Redis pause 1800ms; schedule {elapsed * 1000:.2f}ms, missing then restored")
+    print(f"Redis pause 1800ms; schedule {elapsed * 1000:.2f}ms, restored")
 
 
 def _retention() -> None:
@@ -311,8 +321,8 @@ def _retention() -> None:
     keys = [(p, uuid.uuid4(), uuid.uuid4()) for p in (PROJECT, OTHER, OTHER)]
     store = RedisEvidence(url, capacity=2, ttl_seconds=30)
     now = int(time.time() * 1000)
-    for key, offset in zip(keys, (-3000, -1000, 60000), strict=True):
-        store.put(_file_key(key), now + offset, b"bad-json")
+    for tenant_key, offset in zip(keys, (-3000, -1000, 60000), strict=True):
+        store.put(_file_key(tenant_key), now + offset, b"bad-json")
     store.put("dd", now - 60000, b"expired")
     store.close()
     with Redis.from_url(url) as redis:
@@ -323,6 +333,22 @@ def _retention() -> None:
     assert rec.get(*keys[1]) is None
     rec.close()
     print("Cross-project eviction, future clock clamp, stale and damaged entries verified")
+    # Fill a two-slot writer while Redis deliberately holds the first batch.
+    small = RedisEvidence(url, capacity=2, ttl_seconds=30)
+    with Redis.from_url(url) as redis:
+        redis.execute_command("CLIENT", "PAUSE", 250, "ALL")
+    small.put("ab", int(time.time() * 1000), b"slow")
+    time.sleep(0.05)
+    start = time.perf_counter()
+    for i in range(12):
+        small.put(f"{100 + i:x}", int(time.time() * 1000), b"queued")
+    enqueue = time.perf_counter() - start
+    small.close()
+    assert enqueue < 0.25
+    with Redis.from_url(url) as redis:
+        retained = sum(redis.exists(_PREFIX + f"{100 + i:x}") for i in range(12))
+    assert 0 < retained <= 2
+    print(f"Backpressure enqueue_ms={enqueue * 1000:.2f} retained={retained}/12")
 
 
 async def main(role: str) -> None:

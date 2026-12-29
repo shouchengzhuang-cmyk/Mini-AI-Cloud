@@ -38,6 +38,23 @@ async def verify(project: uuid.UUID, write: bool) -> None:
     assert not traces.archive.dropped
 
 
+async def crash_check(project: uuid.UUID, crash: bool) -> None:
+    feed = GatewayTraces()
+    archive = feed.archive
+    assert archive
+    if crash:
+        feed.begin(project, "/v1/completions", False)
+        await archive.pending.join()
+        # Die with a second write still in memory.
+        feed.begin(project, "/v1/completions", True)
+        os._exit(23)
+    rows, _ = await archive.read(project, 10)
+    assert len(rows) == 1
+    assert GatewayTrace.model_validate_json(rows[0]).duration_ms is None
+    await archive.close()
+    print("Unfinished record survived, unflushed tail absent")
+
+
 async def bench(path: Path) -> None:
     fixture = inspect.unwrap(fixtures.gateway_database)(path)
     db = await anext(fixture)
@@ -99,7 +116,11 @@ async def bench(path: Path) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) == 3:
-        asyncio.run(verify(uuid.UUID(sys.argv[1]), sys.argv[2] == "write"))
+        project_id = uuid.UUID(sys.argv[1])
+        if sys.argv[2] == "crash":
+            asyncio.run(crash_check(project_id, True))
+        else:
+            asyncio.run(verify(project_id, sys.argv[2] == "write"))
     else:
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)
@@ -117,4 +138,8 @@ if __name__ == "__main__":
                 codes = [w.wait() for w in workers]
                 assert codes == [0, 0], codes
             print("two writers, two restarted readers: 16/16")
+            project_id = uuid.uuid4()
+            dead = subprocess.run([*args[:-1], str(project_id), "crash"], check=False)
+            assert dead.returncode == 23
+            asyncio.run(crash_check(project_id, False))
             asyncio.run(bench(base))

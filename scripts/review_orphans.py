@@ -23,7 +23,15 @@ WHERE e.aggregate_type='service' AND e.event_type='service.reconcile'
 
 
 async def review(dsn: str, action: str, backup: Path | None) -> int:
-    if not dsn.startswith(("postgres://", "postgresql://")):
+    from urllib.parse import urlsplit
+
+    url = urlsplit(dsn)
+    if (
+        url.scheme not in {"postgres", "postgresql"}
+        or not url.hostname
+        or not url.port
+        or not url.path.strip("/")
+    ):
         raise ValueError("Explicit dedicated PostgreSQL DSN required")
     conn = await asyncpg.connect(dsn, command_timeout=5, server_settings={"timezone": "UTC"})
     try:

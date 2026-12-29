@@ -55,7 +55,9 @@ async def orphan(db: Database) -> None:
             )
     for action in ("inspect", "quarantine", "restore"):
         assert (
-            await review("postgresql://postgres@drill-db/drill", action, Path("/tmp/incident.json"))
+            await review(
+                "postgresql://postgres@drill-db:5432/drill", action, Path("/tmp/incident.json")
+            )
             == 2
         )
     q = RedisQueue(REDIS)
