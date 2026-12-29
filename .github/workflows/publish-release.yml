@@ -140,15 +140,72 @@ jobs:
         run: |
           set -Eeuo pipefail
           mkdir -p build
+          set +e
           make test-kind-kubernetes-adaptation | tee build/p4-kubernetes-adaptation.log
+          p4_rc="${PIPESTATUS[0]}"
+          set -e
           mapfile -t bundle_lines < <(
-            grep '^EVIDENCE_BUNDLE=' build/p4-kubernetes-adaptation.log
+            grep '^EVIDENCE_BUNDLE=' build/p4-kubernetes-adaptation.log || true
           )
+          if [ "${p4_rc}" -ne 0 ]; then
+            if [ "${#bundle_lines[@]}" -eq 1 ]; then
+              failed_bundle="${bundle_lines[0]#EVIDENCE_BUNDLE=}"
+              if [ -n "${failed_bundle}" ] && [ -d "${failed_bundle}" ]; then
+                if make test-evidence-secret-scan P4_EVIDENCE_BUNDLE="${failed_bundle}"; then
+                  echo "failed_bundle=${failed_bundle}" >>"${GITHUB_OUTPUT}"
+                  uv run python - "${failed_bundle}" <<'PY' || true
+          import json
+          import sys
+          from pathlib import Path
+
+          bundle = Path(sys.argv[1])
+          claims = json.loads((bundle / "claims.json").read_text(encoding="utf-8"))
+          cleanup = json.loads((bundle / "cleanup.json").read_text(encoding="utf-8"))
+          print("P4_CLAIMS_SUMMARY=" + json.dumps(claims, sort_keys=True))
+          print("P4_CLEANUP_SUMMARY=" + json.dumps(cleanup, sort_keys=True))
+          commands_path = bundle / "commands.jsonl"
+          if commands_path.is_file():
+              for line in commands_path.read_text(encoding="utf-8", errors="replace").splitlines():
+                  if not line.strip():
+                      continue
+                  record = json.loads(line)
+                  if record.get("returncode", 0) != 0:
+                      print(
+                          f"P4_FAILED_COMMAND={record.get('command_id')} "
+                          f"claim={record.get('claim_id')} label={record.get('label')} "
+                          f"rc={record.get('returncode')}"
+                      )
+                      for key in ("stderr_log", "stdout_log"):
+                          rel = record.get(key)
+                          if isinstance(rel, str):
+                              log_file = bundle / rel
+                              if log_file.is_file():
+                                  tail = log_file.read_text(
+                                      encoding="utf-8", errors="replace"
+                                  ).splitlines()[-40:]
+                                  if tail:
+                                      print(f"--- {rel} (tail) ---")
+                                      print("\n".join(tail))
+          PY
+                fi
+              fi
+            fi
+            exit "${p4_rc}"
+          fi
           test "${#bundle_lines[@]}" -eq 1
           bundle="${bundle_lines[0]#EVIDENCE_BUNDLE=}"
           test -n "${bundle}" && test -d "${bundle}"
           test "${bundle}" = "$(realpath "${bundle}")"
           echo "bundle=${bundle}" >>"${GITHUB_OUTPUT}"
+
+      - name: Upload redacted P4 evidence on failure
+        if: always() && steps.p4-evidence.outcome == 'failure' && steps.p4-evidence.outputs.failed_bundle != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node.js 24
+        with:
+          name: release-p4-evidence-${{ github.run_id }}
+          path: ${{ steps.p4-evidence.outputs.failed_bundle }}
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Run complete release gate using the exact P4 bundle
         env:
@@ -168,12 +225,13 @@ jobs:
             --total-timeout 2700
 
       - name: Run isolated destructive disaster-recovery rehearsal
+        id: dr-rehearsal
         env:
           CONFIRM_DR: "YES"
         run: make test-dr
 
       - name: Upload redacted DR evidence
-        if: always()
+        if: always() && steps.dr-rehearsal.outcome != 'skipped'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6, Node.js 24
         with:
           name: release-dr-rehearsal-${{ github.run_id }}
