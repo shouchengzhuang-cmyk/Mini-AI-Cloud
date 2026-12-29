@@ -34,3 +34,11 @@ python -m pytest -q tests/unit/test_vllm_gpu_evidence.py tests/unit/test_vllm_re
 ```
 
 单元测试在独立 Python 子进程中对容器探针注入驱动和命令替身。SQLite 生命周期用例模拟等锁后的时钟推进，另用独立 PostgreSQL 的两条真实行锁竞争测试验证发布和续租均拒绝已过期执行（`scripts/test_live_isolated.sh -q tests/integration/test_o6_lease.py`）。数据库是真实服务，GPU、Docker 客户端和 HTTP 仍为替身。真实硬件验收仍需在专用机器上记录设备、驱动、镜像摘要和模型版本，核对单卡及多卡进程映射，再验证推理请求、错误注入与回收。未执行的硬件测试不计入当前等级。
+
+## O6 软件收尾 · 失联与接管
+
+控制器各轮先刷新专用 Worker 库存。已分配 UUID 消失、健康不可用或厂商命令失效时，采用保守策略。清空该副本的核验证据，在同一事务撤销 endpoint、租约及未完成的健康探测令牌，然后请求清理。即使 HTTP 仍返回 200 或强制删除暂时失败，也不能再给此执行路由。命令失败与确定失联分别记为 inventory_unavailable 与 device_lost。一次采集失败就可能重建副本，牺牲短时可用性以防在未知设备上继续服务。
+
+新会话接管期间，旧容器清理未确认就继续阻止新认领，下一轮重新核查。只对同集群、同 Worker 标识的专用 vLLM 实例操作。多控制面进程不能靠本地缓存证明硬件占用，仍须保证单宿主只有一个受控执行者。
+
+复验见 tests/unit/test_o6_recovery.py、test_o6_revocation.py、test_o6_routing.py，以及 tests/integration/test_o6_routing.py。后者使用临时 PostgreSQL 测试租约在锁等待期间过期的情形。

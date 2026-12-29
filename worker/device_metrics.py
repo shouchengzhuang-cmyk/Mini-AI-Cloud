@@ -108,7 +108,12 @@ def collect(worker: str, vendor: str) -> int:
     count = 0
     records: list[Event] = []
     for device in inventory.devices:
-        if device.fake or device.vendor != vendor or device.kubernetes_resource_name:
+        if (
+            device.fake
+            or device.vendor != vendor
+            or device.kubernetes_resource_name
+            or getattr(device, "health", None) == "inventory-only"
+        ):
             continue
         try:
             at = datetime.now(UTC)
@@ -119,6 +124,8 @@ def collect(worker: str, vendor: str) -> int:
                 values = sample_ascend(int(card), int(chip))
             sample = Sample.model_validate({**values, "sampled_at": at}) if values else None
             identity = key(worker, vendor, device.device_id)
+            if sample is not None and not 0 <= (at - observed_at).total_seconds() <= 20:
+                sample = None
             if sample is not None:
                 store.put(identity, sample.model_dump_json().encode())
                 count += 1
