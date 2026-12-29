@@ -113,7 +113,14 @@ async def _proxy(
 ) -> Response:
     assert principal.project_id is not None
     recorder: GatewayTraces | None = getattr(request.app.state, "gateway_traces", None)
-    trace = recorder.begin(principal.project_id, path, payload.stream) if recorder else None
+    runtime: Literal["fake", "real_cpu", "unknown"] = "unknown"
+    if getattr(request.app.state, "observatory_cpu_model", None) == payload.model:
+        runtime = "real_cpu"
+    elif getattr(request.app.state, "demo_lease_checks", None) is not None:
+        runtime = "fake"
+    trace = (
+        recorder.begin(principal.project_id, path, payload.stream, runtime) if recorder else None
+    )
     try:
         result = await gateway.forward(
             project_id=principal.project_id,
@@ -129,22 +136,26 @@ async def _proxy(
         if trace:
             trace.status_code = exc.status_code
             trace.terminate("route_error", exc.code, streaming=False)
-            trace.duration_ms = trace.elapsed()
+            trace.finish()
             exc.headers[TRACE_HEADER] = str(trace.request_id)
         raise
     except asyncio.CancelledError:
         if trace:
+            trace.status_code = 499
             trace.terminate("client_disconnect", "CLIENT_DISCONNECTED", streaming=False)
-            trace.duration_ms = trace.elapsed()
+            trace.finish()
         raise
     except Exception:
         if trace:
+            trace.status_code = 500
             trace.terminate("internal_error", "INTERNAL_SERVER_ERROR", streaming=False)
-            trace.duration_ms = trace.elapsed()
+            trace.finish()
         raise
     response = _gateway_response(result)
     if trace:
         trace.status_code = result.status_code
+        if trace.duration_ms is not None:
+            trace.finish()
         response.headers[TRACE_HEADER] = str(trace.request_id)
     return response
 

@@ -1162,7 +1162,7 @@ class GatewayService:
                 completed=completed,
             )
             if trace:
-                trace.duration_ms = trace.elapsed()
+                trace.finish()
             if release_completed:
                 accounting.finalized = True
 

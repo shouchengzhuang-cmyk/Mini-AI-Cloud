@@ -316,6 +316,9 @@ def create_app(
                 await vllm_replica_runtime.close()
             if kubernetes_replica_runtime is not None:
                 await kubernetes_replica_runtime.close()
+            archive = getattr(getattr(_app.state, "gateway_traces", None), "archive", None)
+            if archive is not None:
+                await archive.close()
             await upstream_client.aclose()
             await resolved_queue.close()
             await resolved_database.dispose()
