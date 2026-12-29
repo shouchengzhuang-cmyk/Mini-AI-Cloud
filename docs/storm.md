@@ -77,6 +77,12 @@ Python 入口默认使用本仓库 `.storm`，用 `--home` 指定实验目录。
 - `elapsed_ms` 是暂停可冻结的计划时钟，`observation_ms` 是实际服务观测时间。吞吐和达标吞吐按后者计算。请求超过 SLA 或失败都不计入达标数。达标率、错误率、超时率的分母是所有已终结请求。
 - E2E 含入口等待。TTFT 起算于桥接请求，终点是非空文本。仅对成功且有对应测量的请求汇总 E2E、TTFT、TPOT 与 ITL。多 token 分块无法恢复 token 边界时保留分块间隔。入口队列和引擎队列分别统计可测值，均含有读数的失败请求。引擎遥测可能较晚到达，旧采样不补写。分位数为 R-7 线性插值，n=0 时结果为 null。参见 [metrics.py](../storm/metrics.py)。
 
+### 原生引擎的节拍与超时
+
+原生模拟器的 fast 与 balanced 分别按 8 ms、17 ms 计划生成下一个词。以实际首词时刻为起点，用 `perf_counter()` 计算目标时刻。提前唤醒继续等待，延误达到一个完整间隔时从当前时刻重新排程。Windows 的 [asyncio 时钟](https://docs.python.org/3.12/library/asyncio-platforms.html#windows) 可能比一个词的间隔还粗。副本只把等待交给线程，每次最多请求 25 ms。取消后正在等待的线程可能稍后返回，不能继续发词或写入计量。其他平台沿用事件循环等待。
+
+引擎回执的 `decode_ms / (generated - 1)` 仅适用于至少生成两个词的完整响应，包含收尾开销。它与客户端测得的 ITL 不同。队列、回压、并行构建和操作系统调度会改变实测值。`timeout_ms` 从出队起计，两次尝试共用预算，E2E 还含入口等待。超时取消和清理本身也需要时间。取消时请求终态可能没有 trace，应在同一轮用 `request_id` 关联 Gateway 事件。验收对比时请分开执行安装、构建和演练。旧版实验包回放保留原始时间，不追改历史读数。
+
 ## 留存与回退
 
 每轮独立目录含计划、原子状态文件和 SQLite 事件日志。environment 内保留两个稳定基线、OS、架构、Python 版本、实验模块源文件摘要及前端构建清单摘要。用 `storm.archive.implementation_digest()` 在新进程中复核本地源码，用 SHA-256 对比 `dist/observatory.json`。它们识别实验实现与构建，不代替整个仓库的 Git SHA。重启将未完成的检查点标记为 interrupted，不续跑、不推测遗漏状态。超过 12000 条事件会中止并报告截断。创建新实验或重新打开时按最近 40 轮、7 天清理已识别的历史。导出 ZIP 含 evidence.json、requests.csv、aiperf.jsonl、README.txt 和 SHA256SUMS。只对自己创建的导出包执行校验与解包。导出保留作业标识，上传前确认来源和使用权限。

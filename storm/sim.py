@@ -29,6 +29,23 @@ def report(**fields: Any) -> None:
     print(json.dumps(fields, separators=(",", ":")), flush=True)
 
 
+async def _wait_until(deadline: float) -> None:
+    """Keep the engine on its own clock even when loop timers wake early."""
+    remaining = deadline - time.perf_counter()
+    if remaining <= 0:
+        # A slow reader may already have used this interval. Still allow cancellation.
+        await asyncio.sleep(0)
+        return
+    while remaining > 0:
+        if os.name == "nt":
+            # Windows loop ticks can be longer than a token. Only the wait runs
+            # off-loop, in short slices so cancellation leaves no long sleeper.
+            await asyncio.to_thread(time.sleep, min(remaining, 0.025))
+        else:
+            await asyncio.sleep(remaining)
+        remaining = deadline - time.perf_counter()
+
+
 class Simulator:
     def __init__(self, capacity: int, profile: str, seed: int):
         if not 1 <= capacity <= 8:
@@ -136,12 +153,19 @@ class Simulator:
 
         async def tokens() -> AsyncIterator[str]:
             nonlocal first, delivered
+            step = self.decode / 1000
+            due = started + (self.prefill + self.per_word * prompt) / 1000
             for i in range(count):
-                await asyncio.sleep(
-                    ((self.prefill + self.per_word * prompt) if i == 0 else self.decode) / 1000
-                )
+                await _wait_until(due)
+                now = time.perf_counter()
                 if first is None:
-                    first = time.perf_counter()
+                    first = now
+                    due = now
+                elif now - due >= step:
+                    # Rebase after a full missed interval instead of bursting
+                    # through the rest of a stalled stream.
+                    due = now
+                due += step
                 delivered += 1
                 yield WORDS[(offset + i) % len(WORDS)]
 
