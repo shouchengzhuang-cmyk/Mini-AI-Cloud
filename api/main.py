@@ -1,3 +1,4 @@
+import asyncio
 import os
 import time
 import uuid
@@ -72,11 +73,19 @@ def create_app(
     configure_logging(resolved_settings.log_level)
     logger = get_logger("api")
     evidence_dir = os.environ.get("MINI_OBSERVATORY_EVIDENCE_DIR")
-    if decision_recorder is None and os.getenv("MINI_OBSERVATORY_ENABLED") == "1" and evidence_dir:
-        if Path(evidence_dir).is_absolute():
-            decision_recorder = DecisionRecorder(directory=Path(evidence_dir))
-        else:
-            logger.warning("Ignoring relative MINI_OBSERVATORY_EVIDENCE_DIR")
+    owned_recorder = None
+    if decision_recorder is None and os.getenv("MINI_OBSERVATORY_ENABLED") == "1":
+        if os.getenv("MINI_OBSERVATORY_EVIDENCE_REDIS") == "1":
+            try:
+                owned_recorder = DecisionRecorder(redis_url=resolved_settings.redis_url)
+                decision_recorder = owned_recorder
+            except Exception:
+                logger.warning("Redis decision evidence unavailable")
+        elif evidence_dir:
+            if Path(evidence_dir).is_absolute():
+                decision_recorder = DecisionRecorder(directory=Path(evidence_dir))
+            else:
+                logger.warning("Ignoring relative MINI_OBSERVATORY_EVIDENCE_DIR")
     resolved_database = database or Database(resolved_settings.database_url)
     resolved_queue = queue or RedisQueue(
         resolved_settings.redis_url,
@@ -299,6 +308,8 @@ def create_app(
         finally:
             if should_start_control:
                 await control.stop()
+            if owned_recorder is not None:
+                await asyncio.to_thread(owned_recorder.close)
             if fake_replica_runtime is not None:
                 await fake_replica_runtime.close()
             if vllm_replica_runtime is not None:
