@@ -1,5 +1,6 @@
 import asyncio
 import os
+import socket
 from collections.abc import AsyncIterator
 from contextlib import suppress
 from pathlib import Path
@@ -170,3 +171,40 @@ async def test_control_ambiguity_stops_sidecar(port: int, monkeypatch: pytest.Mo
         assert child.process.returncode is not None
         with pytest.raises(RuntimeError, match="not running"):
             await net.heal("r1", "delay")
+
+
+async def test_reset_during_shutdown_cannot_strand_native_proxy(
+    port: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # On CPython 3.12 / Windows, the peer can reset between EOF and shutdown.
+    # Scope the failure to our proxy's accepted socket, not the test server.
+    loop = asyncio.get_running_loop()
+    errors: list[BaseException | None] = []
+    original = socket.socket.shutdown
+    handler = loop.get_exception_handler()
+    async with Network() as net:
+        address = await net.attach("r1", port)
+        target = urlsplit(address).port
+        hits = 0
+
+        def reset(sock: socket.socket, how: int) -> None:
+            nonlocal hits
+            if (
+                sock.fileno() >= 0
+                and sock.family == socket.AF_INET
+                and sock.getsockname()[1] == target
+            ):
+                hits += 1
+                raise ConnectionResetError(10054, "peer reset during shutdown")
+            original(sock, how)
+
+        loop.set_exception_handler(lambda _, ctx: errors.append(ctx.get("exception")))
+        try:
+            monkeypatch.setattr(socket.socket, "shutdown", reset)
+            await _roundtrip(address)
+            await asyncio.wait_for(net.detach("r1"), timeout=1)
+        finally:
+            loop.set_exception_handler(handler)
+        assert hits and not errors
+        assert "r1" not in net._links
+        await _roundtrip(await net.attach("r1", port))

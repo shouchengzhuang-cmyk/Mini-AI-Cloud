@@ -22,40 +22,70 @@ _TOXICS = {
 _HOST = "127.0.0.1"
 
 
-def _reset(writer: asyncio.StreamWriter) -> None:
-    sock = writer.get_extra_info("socket")
-    with suppress(OSError):
-        sock.setsockopt(
-            socket.SOL_SOCKET,
-            socket.SO_LINGER,
-            struct.pack("HH" if sys.platform == "win32" else "ii", 1, 0),
-        )
-    writer.transport.abort()
+def _close(sock: socket.socket, *, reset: bool = False) -> None:
+    if sock.fileno() < 0:
+        return
+    try:
+        if reset:
+            sock.setsockopt(
+                socket.SOL_SOCKET,
+                socket.SO_LINGER,
+                struct.pack("HH" if sys.platform == "win32" else "ii", 1, 0),
+            )
+        else:
+            sock.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        # A peer reset between EOF and shutdown must not skip closing the handle.
+        pass
+    finally:
+        sock.close()
 
 
 class _Link:
+    """Own sockets directly so a reset cannot strand asyncio.Server.wait_closed."""
+
     def __init__(self, port: int, seed: int) -> None:
         self.port = port
         self.url = ""
         self.faults: dict[str, str] = {}
         self.rng = random.Random(seed)
-        self.server: asyncio.Server | None = None
-        self.active: dict[asyncio.Task[None], asyncio.StreamWriter] = {}
+        self.listener: socket.socket | None = None
+        self.accepting: asyncio.Task[None] | None = None
+        self.active: dict[asyncio.Task[None], socket.socket] = {}
 
-    def accept(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        if not self.server or "disconnect" in self.faults.values() or len(self.active) >= 128:
-            writer.close()
-        elif "reset" in self.faults.values():
-            _reset(writer)
-        else:
-            task = asyncio.create_task(self._forward(reader, writer))
-            self.active[task] = writer
-            task.add_done_callback(self.active.pop)
+    def listen(self) -> int:
+        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        try:
+            sock.setblocking(False)
+            sock.bind((_HOST, 0))
+            sock.listen(128)
+            self.listener = sock
+            self.accepting = asyncio.create_task(self._accept(sock))
+            return int(sock.getsockname()[1])
+        except BaseException:
+            sock.close()
+            raise
 
-    async def _pipe(
-        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, downstream: bool
-    ) -> None:
-        while data := await reader.read(4096):
+    async def _accept(self, listener: socket.socket) -> None:
+        loop = asyncio.get_running_loop()
+        while True:
+            try:
+                client, _ = await loop.sock_accept(listener)
+            except ConnectionError:
+                continue
+            client.setblocking(False)
+            if "disconnect" in self.faults.values() or len(self.active) >= 128:
+                _close(client)
+            elif "reset" in self.faults.values():
+                _close(client, reset=True)
+            else:
+                task = asyncio.create_task(self._forward(client))
+                self.active[task] = client
+                task.add_done_callback(self.active.pop)
+
+    async def _pipe(self, reader: socket.socket, writer: socket.socket, downstream: bool) -> None:
+        loop = asyncio.get_running_loop()
+        while data := await loop.sock_recv(reader, 4096):
             if downstream:
                 faults = self.faults.values()
                 if "timeout" in faults:
@@ -69,18 +99,20 @@ class _Link:
                     await asyncio.sleep(delay)
                 if "timeout" in faults:
                     continue
-            writer.write(data)
-            await writer.drain()
+            await loop.sock_sendall(writer, data)
 
-    async def _forward(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
-        remote = None
+    async def _forward(self, client: socket.socket) -> None:
         pipes: list[asyncio.Task[None]] = []
+        remote = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         try:
+            remote.setblocking(False)
+            for endpoint in (client, remote):
+                endpoint.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
             async with asyncio.timeout(3):
-                upstream, remote = await asyncio.open_connection(_HOST, self.port)
+                await asyncio.get_running_loop().sock_connect(remote, (_HOST, self.port))
             pipes = [
-                asyncio.create_task(self._pipe(reader, remote, False)),
-                asyncio.create_task(self._pipe(upstream, writer, True)),
+                asyncio.create_task(self._pipe(client, remote, False)),
+                asyncio.create_task(self._pipe(remote, client, True)),
             ]
             await asyncio.wait(pipes, return_when=asyncio.FIRST_COMPLETED)
         except OSError:
@@ -88,28 +120,30 @@ class _Link:
         finally:
             for task in pipes:
                 task.cancel()
-            if remote:
-                remote.close()
-            writer.close()
+            _close(remote)
+            _close(client)
             await asyncio.gather(*pipes, return_exceptions=True)
 
     async def drop(self, reset: bool = False) -> None:
         tasks = list(self.active)
         for task in tasks:
-            writer = self.active[task]
-            if reset:
-                _reset(writer)
-            else:
-                writer.close()
+            # A task cancelled before its first step cannot run its own finally.
+            _close(self.active[task], reset=reset)
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
 
     async def close(self) -> None:
-        server, self.server = self.server, None
-        if server:
-            server.close()
+        accept, self.accepting = self.accepting, None
+        try:
+            if accept:
+                accept.cancel()
+                with suppress(asyncio.CancelledError):
+                    await accept
+        finally:
+            if self.listener:
+                self.listener.close()
+                self.listener = None
             await self.drop()
-            await server.wait_closed()
 
 
 class Network:
@@ -177,8 +211,7 @@ class Network:
                 if not re.fullmatch(r"127\.0\.0\.1:[1-9][0-9]{0,4}", address):
                     raise RuntimeError("unexpected proxy address")
             else:
-                link.server = await asyncio.start_server(link.accept, _HOST, 0)
-                address = f"{_HOST}:{link.server.sockets[0].getsockname()[1]}"
+                address = f"{_HOST}:{link.listen()}"
             link.url = f"http://{address}"
             self._links[replica_id] = link
             return link.url

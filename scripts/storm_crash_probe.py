@@ -24,12 +24,12 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import httpx
 import psutil
 
-if sys.platform == "win32":
+if TYPE_CHECKING or sys.platform == "win32":
     api = importlib.import_module("win32api")
     wp = importlib.import_module("win32process")
     wj = importlib.import_module("win32job")
