@@ -2,6 +2,10 @@
 # Only ephemeral, isolated containers. No host ports, daemon socket mounts or image pulls.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+case "${1:-evidence}" in
+  evidence|pause|kill) ;;
+  *) echo "Usage: $0 [evidence|pause|kill]" >&2; exit 2 ;;
+esac
 network="obs-$(cat /proc/sys/kernel/random/uuid)"
 docker network create --internal "$network" >/dev/null
 ids=()
@@ -30,6 +34,10 @@ done
 invoke() {
   docker exec -e MINI_ISOLATED_DRILL=1 "$app" python -m scripts.observatory_evidence_drill "$@"
 }
-invoke publish
-docker restart "$cache" >/dev/null
-invoke verify
+if [[ "${1:-evidence}" == evidence ]]; then
+  invoke publish
+  docker restart "$cache" >/dev/null
+  invoke verify
+else
+  docker exec -e MINI_ISOLATED_DRILL=1 "$app" python -m scripts.observatory_recovery_drill "$1"
+fi
