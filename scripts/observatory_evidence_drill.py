@@ -28,6 +28,7 @@ from repositories.workers import WorkerRepository
 from scheduler.evidence import DecisionRecorder
 from scheduler.evidence_redis import RedisEvidence
 from scheduler.global_scheduler import GlobalScheduler
+from scripts.observatory_metrics import report
 
 DATABASE = "postgresql+asyncpg://postgres@drill-db/drill"
 REDIS = "redis://drill-cache:6379/0"
@@ -121,9 +122,13 @@ async def _schedule(db: Database, name: str) -> None:
             assert redis.blpop("drill:gate", timeout=20)
         async with asyncio.timeout(20):
             count = 0
+            samples = []
             while count < 3:
+                start = time.perf_counter()
                 count += int((await instance.run_once()).placed)
+                samples.append(1000 * (time.perf_counter() - start))
                 await asyncio.sleep(0.01)
+            report(name, samples)
     finally:
         rec.close()
 
@@ -234,6 +239,7 @@ async def _bench(db: Database, mode: str) -> None:
         gate.close()
         if rec:
             rec.close()
+    report(mode, samples)
     if rec:
         async with db.session() as session:
             rows = (
@@ -297,6 +303,26 @@ def _retention() -> None:
     assert reader.read({"aa", "bb", "cc"}) == {}
     reader.close()
     print("Duplicate, out-of-order, capacity and expiry passed")
+    # Isolated DB 2: global capacity, two tenants, clock drift, corrupt payloads.
+    url = "redis://drill-cache:6379/2"
+    from scheduler.evidence import _file_key
+    from scheduler.evidence_redis import _PREFIX
+
+    keys = [(p, uuid.uuid4(), uuid.uuid4()) for p in (PROJECT, OTHER, OTHER)]
+    store = RedisEvidence(url, capacity=2, ttl_seconds=30)
+    now = int(time.time() * 1000)
+    for key, offset in zip(keys, (-3000, -1000, 60000), strict=True):
+        store.put(_file_key(key), now + offset, b"bad-json")
+    store.put("dd", now - 60000, b"expired")
+    store.close()
+    with Redis.from_url(url) as redis:
+        assert not redis.exists(_PREFIX + _file_key(keys[0]), _PREFIX + "dd")
+        assert 0 < redis.pttl(_PREFIX + _file_key(keys[2])) <= 30000
+        assert redis.exists(_PREFIX + _file_key(keys[1]))
+    rec = DecisionRecorder(redis_url=url)
+    assert rec.get(*keys[1]) is None
+    rec.close()
+    print("Cross-project eviction, future clock clamp, stale and damaged entries verified")
 
 
 async def main(role: str) -> None:

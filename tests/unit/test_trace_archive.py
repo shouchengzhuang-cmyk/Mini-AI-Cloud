@@ -110,3 +110,13 @@ async def test_unavailable_is_not_fatal(monkeypatch: pytest.MonkeyPatch, tmp_pat
     assert feed.archive.degraded and feed.archive.dropped == 1
     assert len(feed.recent(project, 10).items) == 1
     await feed.archive.close()
+
+
+async def test_parallel_archive_open_serializes_ddl(tmp_path: Path) -> None:
+    url = "sqlite+aiosqlite:///" + (tmp_path / "fresh.db").as_posix()
+    stores = [TraceArchive(url) for _ in range(6)]
+    try:
+        await asyncio.gather(*(s.ensure() for s in stores))
+        assert all(s.ready for s in stores)
+    finally:
+        await asyncio.gather(*(s.close() for s in stores))

@@ -58,13 +58,24 @@ class TraceArchive:
         async with self.lock:
             if self.ready:
                 return
-            async with self.engine.begin() as conn:
-                if self.sqlite:
-                    await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
+            for attempt in range(3):
+                try:
+                    async with self.engine.begin() as conn:
+                        if self.sqlite:
+                            await conn.exec_driver_sql("PRAGMA journal_mode=WAL")
+                            # sqlite3 legacy mode does not BEGIN for schema probes or DDL.
+                            # Reserve the writer before create_all checks table existence.
+                            await conn.exec_driver_sql("BEGIN IMMEDIATE")
+                        else:
+                            await conn.exec_driver_sql("SELECT pg_advisory_xact_lock(47632041)")
+                        await conn.run_sync(metadata.create_all)
+                except sa.exc.OperationalError as exc:
+                    if not self.sqlite or attempt == 2 or "locked" not in str(exc.orig).lower():
+                        raise
+                    await asyncio.sleep(0.05 * (attempt + 1))
                 else:
-                    await conn.exec_driver_sql("SELECT pg_advisory_xact_lock(47632041)")
-                await conn.run_sync(metadata.create_all)
-            self.ready = True
+                    self.ready = True
+                    return
 
     def offer(self, project: UUID, trace: Any) -> None:
         try:

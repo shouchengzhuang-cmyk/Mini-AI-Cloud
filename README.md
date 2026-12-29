@@ -2,7 +2,7 @@
 
 *An evidence-driven experimental control plane for reliable AI workload scheduling and model serving.*
 
-Python distribution、CLI、Compose project 与默认镜像统一使用 `mini-ai-cloud` / `mini-cloud` 身份；当前准备版本为 `0.6.0`。本分支只完成发布准备，不代表已经创建 Git tag、GitHub Release 或部署生产。
+Python distribution、CLI、Compose project 与默认镜像统一使用 `mini-ai-cloud` / `mini-cloud` 身份；当前准备版本为 `0.7.0`。本分支只完成发布准备，不代表已经创建 Git tag、GitHub Release 或部署生产。
 
 Mini AI Cloud 是一个面向 AI 工作负载控制面正确性的轻量级实验平台。它重点研究在并发调度、Worker、Pod、Controller 故障和在线请求缩容时，如何依靠 PostgreSQL 这一状态真相源、lease、execution fencing 与 reconciliation，让任务和模型服务状态收敛。
 

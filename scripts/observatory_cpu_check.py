@@ -79,7 +79,8 @@ def session(directory: Path) -> Iterator[tuple[httpx.Client, psutil.Process]]:
                     status = client.get(CONTROL)
                     assert status.json()["state"] == "ready"
                     yield client, parent
-                    client.post("/observatory-demo/logout").raise_for_status()
+                    if server.poll() is None:
+                        client.post("/observatory-demo/logout").raise_for_status()
             finally:
                 marker.touch()
                 try:
@@ -161,7 +162,7 @@ def measure(
             {
                 "request_id": ident,
                 "outcome": trace["outcome"],
-                "preview": generated[:18],
+                "stream": stream,
                 "first_token_ms": trace["first_token_ms"],
                 "total_ms": round(1000 * duration, 2),
                 "server_ms": trace["duration_ms"],
@@ -177,7 +178,46 @@ def measure(
     return ident
 
 
-def main(directory: Path) -> None:
+def failure_checks(directory: Path) -> None:
+    # A live backend stalls after the gateway has admitted the request.
+    os.environ["MINI_DEMO_INFERENCE_TIMEOUT"] = "2"
+    try:
+        with session(directory) as (client, parent):
+            model = child(parent, directory)
+            model.suspend()
+            try:
+                response = client.post(CHAT, json=payload("hello", False))
+            finally:
+                model.resume()
+            assert response.status_code == 503, response.status_code
+            ident = response.headers["x-observatory-request-id"]
+            for _ in range(50):
+                items = client.get(TRACES, params={"history": 1}).json()["items"]
+                row = next(
+                    (r for r in items if r["request_id"] == ident and r["duration_ms"]), None
+                )
+                if row:
+                    break
+                time.sleep(0.1)
+            assert row and row["outcome"] in {"first_token_timeout", "inference_timeout"}
+            assert [e["detail"] for e in row["events"][-2:]] == ["released", "recorded"]
+            replicas = client.get(f"/api/v1/services/{row['service_id']}/replicas").json()["items"]
+            assert replicas and all(r["active_requests"] == 0 for r in replicas)
+            print("Timeout", response.status_code, row["outcome"], row["duration_ms"], flush=True)
+            if sys.platform == "win32":
+                api = model.parent()
+                assert api and (api == parent or api in parent.children(recursive=True))
+                api.kill()
+                api.wait(timeout=10)
+                parent.wait(timeout=10)
+                model.wait(timeout=10)
+                print("API killed, owned llama-server exited", flush=True)
+    finally:
+        os.environ.pop("MINI_DEMO_INFERENCE_TIMEOUT", None)
+
+
+def main(directory: Path, samples: int) -> None:
+    failure_checks(directory)
     with session(directory) as (client, parent):
         server = child(parent, directory)
         ids = [
@@ -185,6 +225,10 @@ def main(directory: Path) -> None:
             measure(client, server, "请用两句话介绍北京的故宫。", stream=True),
             measure(client, server, "写一篇三百字的旅行日记。", stream=True, cancel=True),
         ]
+        if samples:
+            for i in range(samples + 1):
+                for stream in (bool(i % 2), not bool(i % 2)):
+                    measure(client, server, "用一句话解释什么是集群。", stream=stream)
         server.kill()
         server.wait(timeout=10)
         for _ in range(30):
@@ -198,7 +242,7 @@ def main(directory: Path) -> None:
         ids.append(measure(client, child(parent, directory), "用一句话描述海洋。", stream=True))
         assert client.post(CONTROL, json={"action": "stop"}).json()["state"] == "stopped"
     with session(directory) as (client, _):
-        history = client.get(TRACES, params={"history": 1}).json()
+        history = client.get(TRACES, params={"history": 1, "limit": 100}).json()
         assert set(ids) <= {row["request_id"] for row in history["items"]}
         print("CPU exit, recovery, release, restart history verified", flush=True)
 
@@ -206,4 +250,6 @@ def main(directory: Path) -> None:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--cpu-dir", type=Path, default=DEFAULT_DIR)
-    main(parser.parse_args().cpu_dir.resolve())
+    parser.add_argument("--samples", type=int, choices=range(0, 21), default=0)
+    args = parser.parse_args()
+    main(args.cpu_dir.resolve(), args.samples)

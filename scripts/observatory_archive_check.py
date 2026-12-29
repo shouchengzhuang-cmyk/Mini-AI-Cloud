@@ -14,6 +14,7 @@ from statistics import median
 import httpx
 
 from api.observatory_gateway import GatewayTrace, GatewayTraces
+from scripts.observatory_metrics import report
 from tests.unit import test_gateway as fixtures
 from tests.unit.test_observatory_gateway import USAGE, _gateway
 
@@ -63,8 +64,28 @@ async def bench(path: Path) -> None:
                     assert r.status_code == 200
                     if i >= 3:
                         times.append(1000 * (time.perf_counter() - start))
+                report(mode, times)
                 if mode == "sql":
                     archive = app.state.gateway_traces.archive
+                    await archive.pending.join()
+                    reads = []
+                    async with archive.engine.connect() as conn:
+                        from sqlalchemy import text
+
+                        project = uuid.UUID(
+                            str(
+                                await conn.scalar(
+                                    text("SELECT project FROM observatory_trace_v1 LIMIT 1")
+                                )
+                            )
+                        )
+                    for j in range(33):
+                        start = time.perf_counter()
+                        rows, _ = await archive.read(project, 50)
+                        assert len(rows) == 33
+                        if j >= 3:
+                            reads.append(1000 * (time.perf_counter() - start))
+                    report("history", reads)
                     await archive.close()
                     assert archive.dropped == 0
                 print(

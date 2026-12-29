@@ -324,6 +324,7 @@ async def running_demo(
             reaper_interval=0.5,
             service_reconcile_interval=0.4,
             service_health_interval=1,
+            service_proxy_timeout=float(os.getenv("MINI_DEMO_INFERENCE_TIMEOUT", "120")),
             heartbeat_interval=1,
             lease_renew_interval=1,
             worker_shutdown_timeout=0.5,
@@ -453,4 +454,8 @@ if __name__ == "__main__":
     parser.add_argument("--cpu", action="store_true")
     parser.add_argument("--cpu-dir", type=Path, default=DEFAULT_DIR)
     args = parser.parse_args()
+    if args.cpu:
+        from scripts.observatory_job import protect_demo_children
+
+        protect_demo_children()
     asyncio.run(serve(args.port, args.stop_file, args.cpu_dir if args.cpu else None))
