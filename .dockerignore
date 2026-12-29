@@ -5,6 +5,8 @@
 .env.*
 !.env.example
 .venv
+.storm
+**/.storm
 venv
 __pycache__
 *.py[cod]

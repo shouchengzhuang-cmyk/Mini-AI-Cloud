@@ -20,6 +20,8 @@ Set-Location Convergence
 
 从联合包启动时，先检查下载的 SHA-256，再在包根执行 `.\SETUP.cmd`。预先准备了对应平台的 uv 缓存可用 `.\SETUP.cmd --offline`。安装后 `.\STORM.cmd start` 打开浏览器，`.\STORM.cmd status` 返回本次地址，`.\STORM.cmd stop` 停止，不删除历史。常规联合演示另用 Convergence 内的 `Start-Convergence.cmd` 和 `Stop-Convergence.cmd`。在共享机器先检查端口并使用隔离模式。实验台只绑定回环地址，限可信本机，不提供多用户安全边界。
 
+本地 Docker 构建会排除默认的 `.storm` 运行目录。若用 `--home` 指定其他位置，请将实验历史和进程状态放在 Docker 构建上下文之外。
+
 ## 兼容、验证与回退
 
 - 业务库沿用原迁移序列，CLI、OpenAPI v1 保持原契约。可选 [O6 设备采集](o6-telemetry.md) 使用单机私有目录和稳定身份摘要。采集器与 API 需共享该目录。查询受项目与角色约束，采集缺口不补值。不要把整卡采样记作单次请求用量。
