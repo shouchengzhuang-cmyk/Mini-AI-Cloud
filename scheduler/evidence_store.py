@@ -51,9 +51,9 @@ def _ensure_private_root(root: Path) -> None:
     if sys.platform != "win32":
         root.mkdir(parents=True, mode=0o700, exist_ok=True)
     elif not root.exists():
-        import win32api  # type: ignore[import-untyped]
+        import win32api
         import win32file  # type: ignore[import-untyped]
-        import win32security as ws  # type: ignore[import-untyped]
+        import win32security as ws
         import winerror  # type: ignore[import-untyped]
 
         # Elevated Windows sessions may default to the Administrators group as owner.
