@@ -206,6 +206,8 @@ async def test_actual_policy_ranking_and_evidence_isolation(
         reservation = body["reservations"][0]
         assert reservation["worker_id"] == "alpha" and reservation["released_at"] is None
         assert reservation["allocation_authority"] == "control_plane_exact_device"
+        assert reservation["plugin_device_count"] is None
+        assert reservation["plugin_observed_at"] is None
         page = (await client.get(history, params={"limit": 1})).json()
         assert page["truncated"] and page["items"] == [decision]
         assert (await client.get(history, params={"limit": 101})).status_code == 422
@@ -618,3 +620,114 @@ async def test_redis_rollback_never_enqueues(db: Database, monkeypatch: pytest.M
     await _scheduler(db, rec).run_once()
     rec.close()
     assert len(keys) == 1
+
+
+async def test_device_metrics_identity_expiry_and_fake_boundary(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from datetime import timedelta
+
+    from worker import device_metrics as dm
+
+    monkeypatch.setenv("MINI_DEVICE_METRICS_DIR", str(tmp_path))
+    await _node(db, "alpha")
+    store = dm._store()
+    assert store is not None
+    key = dm.key("alpha", "nvidia", "private-device-alpha-0")
+    now = datetime.now(UTC)
+    valid = dm.Sample(sampled_at=now, source="nvml", utilization_pct=0)
+    store.put(key, valid.model_dump_json().encode())
+    async with _client(db, None) as client:
+
+        async def read() -> dict[str, object]:
+            response = await client.get(f"{ROOT}/workers/alpha/devices")
+            assert response.status_code == 200 and "private-device" not in response.text
+            return dict(response.json()["items"][0])
+
+        assert (await read())["telemetry"] is None
+        async with db.session() as s, s.begin():
+            await s.execute(update(GPUDevice).values(fake=False))
+        item = await read()
+        assert item["device_key"] and item["telemetry"] == valid.model_dump(mode="json")
+        changes: list[dict[str, object]] = [
+            {"source": "dcmi"},
+            {"sampled_at": now - timedelta(minutes=1)},
+            {"sampled_at": now + timedelta(minutes=1)},
+        ]
+        for change in changes:
+            store.put(key, valid.model_copy(update=change).model_dump_json().encode())
+            assert (await read())["telemetry"] is None
+        store.put(key, b"corrupt")
+        assert (await read())["telemetry"] is None
+
+
+def test_native_vendor_metrics() -> None:
+    from typing import Any
+    from unittest.mock import Mock
+
+    from worker.native_metrics import sample_ascend, sample_nvidia
+
+    nv = Mock()
+    nv.nvmlDeviceIsMigDeviceHandle.return_value = False
+    nv.nvmlDeviceGetUUID.return_value = b"GPU-a"
+    nv.nvmlDeviceGetUtilizationRates.return_value = SimpleNamespace(gpu=24)
+    nv.nvmlDeviceGetTemperature.return_value = 999
+    nv.nvmlDeviceGetPowerUsage.return_value = 70000
+    nv.nvmlSystemGetDriverVersion.return_value = b"123.4"
+    assert sample_nvidia("GPU-b", nv) == {}
+    result = sample_nvidia("GPU-a", nv)
+    assert (
+        result["power_w"] == 70
+        and result["utilization_pct"] == 24
+        and "temperature_c" not in result
+    )
+    assert nv.nvmlShutdown.call_count == 2
+    nv.nvmlDeviceIsMigDeviceHandle.return_value = True
+    assert sample_nvidia("GPU-a", nv) == {}
+    dcmi = Mock()
+    dcmi.dcmi_init.return_value = 0
+
+    def read(card: int, chip: int, field: int, out: Any) -> int:
+        assert (card, chip, field) == (1, 2, 2)
+        out._obj.value = 44
+        return 0
+
+    dcmi.dcmi_get_device_utilization_rate.side_effect = read
+    assert sample_ascend(1, 2, dcmi) == {"source": "dcmi", "utilization_pct": 44}
+    dcmi.dcmi_init.return_value = 1
+    assert sample_ascend(1, 2, dcmi) == {}
+
+
+def test_sampler_isolates_bad_card_and_initializes_dcmi_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from unittest.mock import Mock
+
+    from worker import device_metrics as dm
+    from worker import gpu_inventory as gi
+    from worker import native_metrics as nm
+
+    monkeypatch.setenv("MINI_DEVICE_METRICS_DIR", str(tmp_path))
+    vendor = "huawei-ascend"
+    cards = [
+        SimpleNamespace(
+            fake=False, vendor=vendor, kubernetes_resource_name=None, device_id=identity
+        )
+        for identity in ("bad", "ASCEND-1-0", "ASCEND-2-0")
+    ]
+    monkeypatch.setattr(
+        gi.AscendNpuSMIInventoryProvider, "discover", lambda self: SimpleNamespace(devices=cards)
+    )
+    library = Mock()
+    library.dcmi_init.return_value = 0
+    library.dcmi_get_device_utilization_rate.return_value = 0
+    monkeypatch.setattr(nm, "_resolve_trusted_dcmi_path", lambda: "stub")
+    monkeypatch.setattr(nm.ctypes, "CDLL", lambda path: library)
+    nm._load_dcmi_library.cache_clear()
+    try:
+        assert dm.collect("node", vendor) == 2
+        library.dcmi_init.assert_called_once()
+        identities = {dm.key("node", vendor, item.device_id): "dcmi" for item in cards}
+        assert len(dm.snapshot(identities)) == 2
+    finally:
+        nm._load_dcmi_library.cache_clear()

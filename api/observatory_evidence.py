@@ -26,6 +26,7 @@ from models.worker import Worker
 from scheduler.admission import AdmissionRejectionReason
 from scheduler.evidence import DecisionRecorder, DecisionSnapshot
 from scheduler.policies import RejectionReason
+from worker import device_metrics
 
 _ATTEMPT_CODES = frozenset(
     {
@@ -59,6 +60,12 @@ def _project(
 
 
 class DeviceEvidence(ResponseModel):
+    device_key: uuid.UUID
+    compute_arch: str | None
+    capabilities: list[str]
+    kubernetes_resource_name: str | None
+    kubernetes_node_name: str | None
+    telemetry: device_metrics.Sample | None = None
     device_index: int
     vendor: str
     accelerator_kind: str
@@ -115,6 +122,26 @@ class ReservationEvidence(ResponseModel):
     memory_mb: int
     gpu_count: int
     allocation_authority: str
+    requested_vendor: str | None
+    plugin_observed_at: datetime | None = None
+    plugin_device_count: int | None = None
+
+    @classmethod
+    def from_reservation(cls, row: ResourceReservation) -> "ReservationEvidence":
+        result = cls.model_validate(row)
+        ids = row.observed_device_ids_json
+        if (
+            row.allocation_authority == "kubernetes_device_plugin"
+            and row.observed_at is not None
+            and ids
+            and len(set(ids)) == len(ids) == row.gpu_count
+            and row.observed_vendor == row.requested_vendor
+        ):
+            result.plugin_observed_at = (
+                row.observed_at if row.observed_at.tzinfo else row.observed_at.replace(tzinfo=UTC)
+            )
+            result.plugin_device_count = len(ids)
+        return result
 
     @field_validator("release_reason")
     @classmethod
@@ -143,6 +170,12 @@ async def worker_devices(
         select(
             Worker.inventory_generation,
             Worker.inventory_updated_at,
+            GPUDevice.id.label("device_key"),
+            GPUDevice.device_uuid,
+            GPUDevice.compute_arch,
+            GPUDevice.capabilities_json.label("capabilities"),
+            GPUDevice.kubernetes_resource_name,
+            GPUDevice.kubernetes_node_name,
             GPUDevice.device_index,
             GPUDevice.vendor,
             GPUDevice.accelerator_kind,
@@ -189,14 +222,29 @@ async def worker_devices(
         rows = (await session.execute(query)).all()
     if not rows:
         raise NotFoundError("WORKER_NOT_FOUND", "Worker not found")
+    visible = [row for row in rows[:limit] if row.device_index is not None]
+    keys = {
+        row.device_key: device_metrics.key(worker_id, row.vendor, row.device_uuid)
+        for row in visible
+        if not row.fake
+        and not row.kubernetes_resource_name
+        and row.vendor in {"nvidia", "huawei-ascend"}
+    }
+    sources = {
+        keys[row.device_key]: "nvml" if row.vendor == "nvidia" else "dcmi"
+        for row in visible
+        if row.device_key in keys
+    }
+    samples = await asyncio.to_thread(device_metrics.snapshot, sources) if sources else {}
     return WorkerDevices(
         worker_id=worker_id,
         inventory_generation=rows[0].inventory_generation,
         inventory_updated_at=rows[0].inventory_updated_at,
         items=[
-            DeviceEvidence.model_validate(row)
-            for row in rows[:limit]
-            if row.device_index is not None
+            DeviceEvidence.model_validate(row).model_copy(
+                update={"telemetry": samples.get(keys.get(row.device_key, ""))}
+            )
+            for row in visible
         ],
         truncated=len(rows) > limit,
     )
@@ -272,7 +320,7 @@ async def task_decisions(
         storage=recorder.storage if recorder else "disabled",
         task_id=task_id,
         items=items,
-        reservations=[ReservationEvidence.model_validate(r) for r in reservations[:limit]],
+        reservations=[ReservationEvidence.from_reservation(r) for r in reservations[:limit]],
         truncated=len(attempts) > limit or len(reservations) > limit,
     )
 

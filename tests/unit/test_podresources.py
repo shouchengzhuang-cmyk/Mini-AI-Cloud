@@ -183,6 +183,12 @@ async def _assert_state(db: Database, expected: list[str] | None = None) -> None
         assert reservation.observed_at == execution.observed_at
         assert (reservation.observed_at is None) == (expected is None)
         assert reservation.observed_vendor == execution.observed_vendor
+        from api.observatory_evidence import ReservationEvidence
+
+        public = ReservationEvidence.from_reservation(reservation)
+        assert public.plugin_device_count == (len(expected) if expected else None)
+        assert (public.plugin_observed_at is None) == (expected is None)
+        assert "observed_device_ids" not in public.model_dump_json()
         assert reservation.version == (1 if expected is None else 2)
 
 
