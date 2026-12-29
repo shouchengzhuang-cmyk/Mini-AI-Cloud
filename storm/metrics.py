@@ -110,6 +110,7 @@ def summarize(
     - ``itl_ms`` flattens recorded per-token interval lists directly rather
       than dividing decode duration by ``OSL - first_chunk_tokens`` as AIPerf
       does.
+    - The engine queue includes only reported engine timings, never imputed zeros.
     - SLA compliance requires success and ``e2e_ms <= sla_ms``; ``sla_rate``,
       ``error_rate``, and ``timeout_rate`` use ``total`` as denominator.
     - ``rps``, ``tokens_s``, and ``goodput`` divide by actual ``elapsed_ms``
@@ -127,6 +128,7 @@ def summarize(
     itl_vals: list[float] = []
     e2e_vals: list[float] = []
     queue_vals: list[float] = []
+    engine_queue_vals: list[float] = []
 
     sla_limit = _to_nonneg_float(sla_ms)
 
@@ -134,6 +136,9 @@ def summarize(
         queue = _to_nonneg_float(row.get("queue_ms"))
         if queue is not None:
             queue_vals.append(queue)
+        measured = _to_nonneg_float(row.get("engine_queue_ms"))
+        if measured is not None:
+            engine_queue_vals.append(measured)
 
         status = _extract_status(row.get("status"))
         err = row.get("error")
@@ -198,4 +203,5 @@ def summarize(
         "itl_ms": quantiles(itl_vals),
         "e2e_ms": quantiles(e2e_vals),
         "queue_ms": quantiles(queue_vals),
+        "engine_queue_ms": quantiles(engine_queue_vals),
     }

@@ -235,7 +235,9 @@ def plan(
 
     for i, (job_id, arrival_ms) in enumerate(schedule):
         tenant_num = (i % tenants) + 1
-        in_tok, out_tok = _token_pair(pattern, i, base_in, base_out, rng)
+        # Alternate lengths within each tenant, including even tenant counts.
+        mix_index = i // tenants + i % tenants if pattern == "mixed" else i
+        in_tok, out_tok = _token_pair(pattern, mix_index, base_in, base_out, rng)
         items.append(
             {
                 "request_id": f"req-{i + 1}",

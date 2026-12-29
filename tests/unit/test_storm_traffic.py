@@ -236,3 +236,20 @@ def test_inconsistent_replica_is_ineligible(bad: dict[str, Any]) -> None:
     assert not candidates[0]["eligible"] and candidates[0]["score"] is None
     if "queued" in bad or "worker_id" in bad:
         assert "busy<0" not in candidates[0]["reason"]
+
+
+@pytest.mark.parametrize("tenants", [1, 2, 3, 4])
+def test_mixed_lengths_per_tenant(tenants: int) -> None:
+    config = Config(pattern="mixed", tenants=tenants, count=8 * tenants).model_dump()
+    items = plan(config)
+    for index in range(1, tenants + 1):
+        lengths = [r["output_tokens"] for r in items if r["tenant"] == f"tenant-{index}"]
+        assert len(set(lengths)) == 2 and all(a != b for a, b in pairwise(lengths))
+    assert plan(config | {"policy": "pack"}) == items
+
+
+def test_engine_queue_never_fills_unobserved_intervals() -> None:
+    rows = [{"status": 200, "queue_ms": 7}, {"status": 504, "engine_queue_ms": 11}]
+    metrics = summarize(rows, 1000, 100)
+    assert metrics["queue_ms"] == quantiles([7])
+    assert metrics["engine_queue_ms"] == quantiles([11])

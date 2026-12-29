@@ -243,6 +243,8 @@ def app_for(controller: Controller, web: Path, origin: str) -> FastAPI:
         a, b = summary(await controller.state(left)), summary(await controller.state(right))
         delta: dict[str, float] = {}
         for key, v in a["metrics"].items():
+            if key not in b["metrics"]:  # Older archives do not have engine queue samples.
+                continue
             w = b["metrics"][key]
             if isinstance(v, dict):
                 for q in ("p50", "p95", "p99"):

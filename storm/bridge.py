@@ -328,7 +328,8 @@ class MiniBridge:
                 or self._active.get(replica_id) is not claim
                 or replica_id in self._draining
             ):
-                report["error"] = "unavailable"
+                # Safe to re-route only here, before the Gateway was called.
+                report.update(error="unavailable", not_forwarded=True)
                 return report
             admitted.add(completed)
             body = {k: payload[k] for k in ("model", "messages", "max_tokens", "stream")}

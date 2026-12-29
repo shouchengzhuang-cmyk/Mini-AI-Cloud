@@ -122,13 +122,24 @@ class Experiment:
     def sample(self) -> Record:
         elapsed = self.elapsed()
         observed = self.observation_ms()
+        # stdout telemetry may follow the HTTP response. Join without mutating
+        # the original request event, which may already have been committed.
+        rows = [
+            {
+                **row,
+                "engine_queue_ms": self.engine_receipts[row["request_id"]].get("engine_queue_ms"),
+            }
+            if row.get("request_id") in self.engine_receipts
+            else row
+            for row in self.rows
+        ]
         return dict(
             elapsed_ms=elapsed,
             observation_ms=observed,
             replicas=self.fleet.samples() if self.fleet else [],
             waiting=len(self.waiting),
             inflight=len(self.pending),
-            metrics=summarize(self.rows, observed, self.config.sla_ms),
+            metrics=summarize(rows, observed, self.config.sla_ms),
         )
 
     def state(self) -> Record:
@@ -205,45 +216,57 @@ class Experiment:
         stamp = time.monotonic()
         dispatch_ms = self.elapsed()
         queue_ms = dispatch_ms - arrived
-        rid, candidates, reason = choose(self.fleet.samples(), self.config.policy)
-        replica = self.fleet.members.get(rid) if rid else None
         link = {k: item[k] for k in ("request_id", "job_id", "tenant", "priority")}
-        link.update(replica_id=rid, worker_id=replica.worker if replica else None)
-        self.emit(
-            "route",
-            dict(
-                **link,
-                candidates=candidates,
-                policy=self.config.policy,
-                reason=reason,
-                actor="storm",
-                attempt=1,
-            ),
-        )
-        result: Record = dict(
-            status=429, error="queue_full", tokens=0, ttft_ms=None, itl_ms=[], trace_id=None
-        )
         cancelled = False
-        if rid and replica:
+        excluded = None
+        for attempt in (1, 2):
+            result: Record = dict(
+                status=429, error="queue_full", tokens=0, ttft_ms=None, itl_ms=[], trace_id=None
+            )
+            samples = [r for r in self.fleet.samples() if r["replica_id"] != excluded]
+            rid, candidates, reason = choose(samples, self.config.policy)
+            replica = self.fleet.members.get(rid) if rid else None
+            link.update(replica_id=rid, worker_id=replica.worker if replica else None)
+            self.emit(
+                "route",
+                dict(
+                    **link,
+                    candidates=candidates,
+                    policy=self.config.policy,
+                    reason=reason,
+                    actor="storm",
+                    attempt=attempt,
+                    excluded=excluded,
+                ),
+            )
+            if not rid or not replica:
+                if not any(r["status"] == "ready" for r in samples):
+                    result.update(status=503, error="no_route")
+                break
             replica.busy += 1
             try:
-                async with asyncio.timeout(self.config.timeout_ms / 1000):
+                remaining = self.config.timeout_ms / 1000 - (time.monotonic() - stamp)
+                if remaining <= 0:
+                    raise TimeoutError
+                async with asyncio.timeout(remaining):
                     result = await self.fleet.bridge.request(
                         rid, payload(item), key, item["tenant"]
                     )
             except TimeoutError:
                 result.update(status=504, error="timeout")
+                break
             except asyncio.CancelledError:
                 result.update(status=499, error="cancelled")
                 cancelled = True
+                break
             finally:
                 replica.busy -= 1
                 if result["status"] == 200 and not result["error"]:
                     replica.completed += 1
-        elif not any(c["eligible"] for c in candidates) and not any(
-            r["status"] == "ready" for r in self.fleet.samples()
-        ):
-            result.update(status=503, error="no_route")
+            if attempt == 2 or not result.get("not_forwarded"):
+                break
+            excluded = rid
+            self.emit("retry", dict(**link, reason="before_forward", trace_id=result["trace_id"]))
         elapsed = queue_ms + (time.monotonic() - stamp) * 1000
         intervals = result["itl_ms"]
         tpot = sum(intervals) / len(intervals) if intervals else None
@@ -251,6 +274,7 @@ class Experiment:
         row = {
             **link,
             **result,
+            "attempts": attempt,
             "queue_ms": round(queue_ms, 3),
             "e2e_ms": round(elapsed, 3),
             "tpot_ms": tpot,
