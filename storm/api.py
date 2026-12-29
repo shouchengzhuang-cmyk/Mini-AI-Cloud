@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import secrets
 import sqlite3
 from collections import OrderedDict
@@ -30,6 +31,7 @@ class Controller:
         self.archive = Archive(root)
         self.llmd = llmd
         self.toxi = toxi
+        self.web_manifest_sha256: str | None = None
         self.current: Experiment | None = None
         self.runner: asyncio.Task[None] | None = None
         self.lock = asyncio.Lock()
@@ -62,6 +64,7 @@ class Controller:
                     if self.busy():
                         raise HTTPException(409, "请先停止当前实验")
                     run = Experiment(op, self.archive, self.llmd, self.toxi)
+                    run.metadata["environment"]["web_manifest_sha256"] = self.web_manifest_sha256
                     await asyncio.to_thread(self.archive.create, run.state(), run.items)
                     self.current = run
                     self.runner = asyncio.create_task(run.execute())
@@ -85,6 +88,9 @@ class Controller:
 
 
 def app_for(controller: Controller, web: Path, origin: str) -> FastAPI:
+    manifest = web / "observatory.json"
+    if manifest.is_file() and not manifest.is_symlink():
+        controller.web_manifest_sha256 = hashlib.sha256(manifest.read_bytes()).hexdigest()
     token = secrets.token_urlsafe(32)
     host = origin.removeprefix("http://")
 

@@ -1,6 +1,7 @@
 """Exercise only the private ASGI surface, without touching a host listener."""
 
 import asyncio
+import hashlib
 import json
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -30,6 +31,7 @@ async def api(tmp_path: Path, controller: Controller) -> AsyncIterator[httpx.Asy
     (web / "assets").mkdir(parents=True)
     (web / "index.html").write_text("private app", encoding="utf-8")
     (web / "mark.svg").write_text("<svg/>", encoding="utf-8")
+    (web / "observatory.json").write_bytes(b"{}")
     app = app_for(controller, web, ORIGIN)
     async with (
         app.router.lifespan_context(app),
@@ -116,6 +118,9 @@ async def test_launch_deduplication_backpressure_and_clean_projection(
     )
     assert first.status_code == again.status_code == 200
     rid = first.json()["run_id"]
+    env = first.json()["environment"]
+    assert env["web_manifest_sha256"] == hashlib.sha256(b"{}").hexdigest()
+    assert len(env["storm_sources_sha256"]) == 64
     assert rid == again.json()["run_id"] and starts == [rid]
     assert "private-row" not in first.text and "user" not in first.json()["config"]["atlas_csv"]
     path = f"{RUNS}/{rid}"

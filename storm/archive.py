@@ -18,7 +18,7 @@ import time
 import zipfile
 from collections.abc import Callable
 from datetime import UTC, datetime
-from functools import wraps
+from functools import cache, wraps
 from pathlib import Path
 from threading import RLock
 from typing import Any
@@ -262,6 +262,20 @@ class Archive:
         return evidence(state, items, events, fmt)
 
 
+@cache
+def implementation_digest() -> str:
+    # Source checkouts can be offline, detached, or without Git metadata.
+    # Text mode normalizes CRLF, and no source text or absolute path is exported.
+    root = Path(__file__).resolve().parent
+    return digest(
+        {
+            file.name: file.read_text(encoding="utf8")
+            for file in root.glob("*.py")
+            if file.is_file() and not file.is_symlink()
+        }
+    )
+
+
 def environment() -> Record:
     return {
         "platform": platform.system(),
@@ -271,6 +285,7 @@ def environment() -> Record:
         "observatory_base": "b8fd7f538d1dcd5231b3fb0c279035bd3b8fbcbc",
         "schema": FORMAT,
         "source": "local_simulation",
+        "storm_sources_sha256": implementation_digest(),
         "recorded_at": datetime.now(UTC).isoformat(),
     }
 
