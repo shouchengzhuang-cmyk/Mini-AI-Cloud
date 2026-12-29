@@ -46,7 +46,10 @@ FIELDS = (
 
 
 def summary(state: Record) -> Record:
-    return {k: state[k] for k in FIELDS}
+    result = {k: state[k] for k in FIELDS}
+    if "observation_ms" in state:
+        result["observation_ms"] = state["observation_ms"]
+    return result
 
 
 def canonical(value: Any) -> bytes:
@@ -125,6 +128,11 @@ class Archive:
             except (KeyError, ValueError, TypeError, OSError):
                 self.unreadable += 1
         self.prune(MAX_RUNS)
+
+    @_serialized
+    def quarantine(self, run_id: str) -> None:
+        if self.index.pop(run_id, None) is not None:
+            self.unreadable += 1
 
     def listing(self) -> list[Record]:
         return sorted(self.index.copy().values(), key=lambda s: s["created_at"], reverse=True)

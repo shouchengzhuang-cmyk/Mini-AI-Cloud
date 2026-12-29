@@ -29,6 +29,7 @@ async def api(tmp_path: Path, controller: Controller) -> AsyncIterator[httpx.Asy
     web = tmp_path / "dist"
     (web / "assets").mkdir(parents=True)
     (web / "index.html").write_text("private app", encoding="utf-8")
+    (web / "mark.svg").write_text("<svg/>", encoding="utf-8")
     app = app_for(controller, web, ORIGIN)
     async with (
         app.router.lifespan_context(app),
@@ -47,6 +48,7 @@ async def _headers(client: httpx.AsyncClient) -> dict[str, str]:
 async def test_browser_origin_and_service_boundary(api: httpx.AsyncClient) -> None:
     response = await api.get("/storm")
     assert response.text == "private app"
+    assert (await api.get("/mark.svg")).text == "<svg/>"
     assert response.headers["cache-control"] == "no-store"
     assert "connect-src 'self'" in response.headers["content-security-policy"]
     assert (await api.get("/openapi.json")).status_code == 404
@@ -218,3 +220,76 @@ async def test_terminal_readers_wait_for_checkpoint_commit(
     assert snapshot["status"] == "completed" and snapshot["watermark"] == 1
     assert export.raise_for_status().json()["run"] == snapshot
     assert bundle.raise_for_status().headers["content-type"] == "application/zip"
+
+
+async def test_terminal_read_stays_with_requested_run(controller: Controller) -> None:
+    old = Experiment(Config(), controller.archive)
+    new = Experiment(Config(), controller.archive)
+    old.status = "completed"
+
+    async def finish() -> None:
+        controller.current = new
+
+    controller.current = old
+    controller.runner = asyncio.create_task(finish())
+    state = await controller.state(old.run_id)
+    assert state["run_id"] == old.run_id and state["status"] == "completed"
+
+
+async def test_terminal_disk_error_is_local_to_failed_run(
+    controller: Controller, api: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from storm import archive
+
+    older = Experiment(Config(), controller.archive)
+    older.status = "stopped"
+    controller.archive.create(older.state(), older.items)
+    run = Experiment(Config(count=1), controller.archive)
+    controller.current = run
+    controller.archive.create(run.state(), run.items)
+    original = archive._replace
+
+    def full(path: Path, data: bytes) -> None:
+        if path.name == "state.json" and json.loads(data)["status"] not in archive.ACTIVE:
+            raise OSError("disk full at private path")
+        original(path, data)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(archive, "_replace", full)
+        controller.runner = asyncio.create_task(run.execute())
+        await controller.runner
+        response = await api.get(RUNS)
+        assert response.status_code == 200
+        assert {s["run_id"] for s in response.json()["runs"]} == {older.run_id, run.run_id}
+        failure = (await api.get(f"{RUNS}/{run.run_id}")).json()
+        assert failure["status"] == "failed" and "归档" in failure["error"]
+        assert "private path" not in failure["error"]
+        assert (await api.get(f"{RUNS}/{run.run_id}/export")).status_code == 409
+        assert (await api.get(f"{RUNS}/{older.run_id}")).status_code == 200
+        await controller.shutdown()
+    assert run.run_id not in controller.archive.index
+    restored = archive.Archive(controller.archive.root)
+    assert restored.load(run.run_id)["status"] == "interrupted"
+
+
+def test_pause_does_not_inflate_measured_throughput(
+    controller: Controller, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from types import SimpleNamespace
+
+    from storm import experiment
+
+    run = Experiment(Config(), controller.archive)
+    run.started = 10.0
+    run.paused_at = 10.1
+    run.rows.append(dict(status=200, tokens=4, e2e_ms=300))
+    clock = SimpleNamespace(monotonic=lambda: 12.0)
+    monkeypatch.setattr(experiment, "time", clock)
+    state = run.state()
+    assert state["elapsed_ms"] == 100
+    assert state["observation_ms"] == state["sample"]["observation_ms"] == 2000
+    assert state["metrics"]["rps"] == 0.5
+    assert state["metrics"]["tokens_s"] == 2
+    run.paused_duration = 1.9
+    run.paused_at = 0
+    assert run.state()["metrics"] == state["metrics"]

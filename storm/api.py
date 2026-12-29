@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+import sqlite3
 from collections import OrderedDict
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -38,10 +39,12 @@ class Controller:
         return bool(self.runner and not self.runner.done())
 
     async def state(self, rid: str) -> Record:
-        if self.current and self.current.run_id == rid:
-            if self.current.status not in ACTIVE and self.runner is not None:
-                await asyncio.shield(self.runner)
-            return self.current.state()
+        current, runner = self.current, self.runner
+        if current and current.run_id == rid:
+            # A new run can be admitted as soon as the previous flush finishes.
+            if current.status not in ACTIVE and runner is not None:
+                await asyncio.shield(runner)
+            return current.state()
         if rid not in self.archive.index:
             raise HTTPException(404, "未找到实验记录")
         return await asyncio.to_thread(self.archive.load, rid)
@@ -149,6 +152,7 @@ def app_for(controller: Controller, web: Path, origin: str) -> FastAPI:
 
     @app.exception_handler(ValueError)
     @app.exception_handler(KeyError)
+    @app.exception_handler(sqlite3.Error)
     @app.exception_handler(OSError)
     async def unavailable(_: Request, exc: Exception) -> Response:
         return JSONResponse({"detail": "实验归档不可用或校验失败"}, 409)
@@ -161,6 +165,12 @@ def app_for(controller: Controller, web: Path, origin: str) -> FastAPI:
     @app.get("/storm")
     async def index() -> FileResponse:
         return FileResponse(web / "index.html")
+
+    @app.get("/mark.svg")
+    async def icon() -> FileResponse:
+        if not (web / "mark.svg").is_file():
+            raise HTTPException(404, "缺少站点图标")
+        return FileResponse(web / "mark.svg")
 
     app.mount("/assets", StaticFiles(directory=web / "assets"))
 

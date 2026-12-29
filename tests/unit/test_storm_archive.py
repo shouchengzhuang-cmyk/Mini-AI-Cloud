@@ -186,8 +186,18 @@ def test_refuse_linked_checkpoint_staging_file(tmp_path: Path) -> None:
 def test_lost_first_page_is_never_exported_as_a_complete_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(archive, "MAX_EVENTS", 2)
     store, state = _init(tmp_path)
-    store.flush(state | dict(status="completed", watermark=3), [_event(i) for i in range(1, 4)])
+    monkeypatch.setattr(archive, "MAX_EVENTS", 2)
+    batch = [_event(i) for i in range(1, 4)]
+    terminal = state | dict(status="completed", watermark=3)
+    with pytest.raises(ValueError, match="capacity"):
+        store.flush(terminal, batch)
+    assert store.load(RID) == state and not store.events(RID)
+    # Recreate a checkpoint written before the admission guard. The capped
+    # journal evicts the first row, so export must still fail closed.
+    archive._journal(tmp_path / RID).append(batch)
+    archive._replace(tmp_path / RID / "state.json", archive.canonical(terminal))
+    with pytest.raises(ValueError, match="archive incomplete"):
+        store.events(RID)
     with pytest.raises(ValueError):
         store.export(RID, "json")

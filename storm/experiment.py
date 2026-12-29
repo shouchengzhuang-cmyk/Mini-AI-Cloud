@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import heapq
+import sqlite3
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -54,6 +55,7 @@ class Experiment:
         self.paused_at = 0.0
         self.paused_duration = 0.0
         self.end: float | None = None
+        self.observed_end: float | None = None
         self.status = "starting"
         self.error: str | None = None
         self.consistency: Record | None = None
@@ -92,6 +94,16 @@ class Experiment:
             ((self.paused_at or time.monotonic()) - self.started - self.paused_duration) * 1000, 3
         )
 
+    def observation_ms(self) -> float:
+        # Pausing stops new arrivals, not requests already inside the Gateway.
+        if self.observed_end is not None:
+            return self.observed_end
+        return round((time.monotonic() - self.started) * 1000, 3) if self.started else 0.0
+
+    def freeze_clock(self) -> None:
+        self.end = self.elapsed()
+        self.observed_end = self.observation_ms()
+
     def emit(self, kind: str, detail: Record) -> None:
         if len(self.events) >= MAX_EVENTS:
             self.truncated = True
@@ -109,12 +121,14 @@ class Experiment:
 
     def sample(self) -> Record:
         elapsed = self.elapsed()
+        observed = self.observation_ms()
         return dict(
             elapsed_ms=elapsed,
+            observation_ms=observed,
             replicas=self.fleet.samples() if self.fleet else [],
             waiting=len(self.waiting),
             inflight=len(self.pending),
-            metrics=summarize(self.rows, elapsed, self.config.sla_ms),
+            metrics=summarize(self.rows, observed, self.config.sla_ms),
         )
 
     def state(self) -> Record:
@@ -123,6 +137,7 @@ class Experiment:
             **self.metadata,
             status=self.status,
             elapsed_ms=sample["elapsed_ms"],
+            observation_ms=sample["observation_ms"],
             metrics=sample["metrics"],
             sample=sample,
             error=self.error,
@@ -374,7 +389,7 @@ class Experiment:
                     async with asyncio.timeout(WATCHDOG):
                         await self._drive()
                 finally:
-                    self.end = self.elapsed()
+                    self.freeze_clock()
                     self.status = "stopping"
                     await self._finish()
             if self.truncated:
@@ -399,7 +414,15 @@ class Experiment:
                 else f"实验中止 ({type(exc).__name__})"
             )
         finally:
-            self.end = self.elapsed()
+            self.freeze_clock()
             if len(self.events) < MAX_EVENTS:
                 self.emit("run", dict(status=self.status, error=self.error))
-            await self.flush()
+            try:
+                await self.flush()
+            except (OSError, ValueError, sqlite3.Error):
+                # Keep other histories available. A restart can only recover the
+                # previous committed checkpoint and must mark it interrupted.
+                self.status = "failed"
+                self.error = "归档写入失败。本次结果未封存。请检查磁盘空间及权限。"
+                self.store.quarantine(self.run_id)
+                self.emit("run", dict(status=self.status, error=self.error))
