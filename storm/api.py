@@ -246,11 +246,11 @@ def app_for(controller: Controller, web: Path, origin: str) -> FastAPI:
             if key not in b["metrics"]:  # Older archives do not have engine queue samples.
                 continue
             w = b["metrics"][key]
-            if isinstance(v, dict):
+            if isinstance(v, dict) and isinstance(w, dict):
                 for q in ("p50", "p95", "p99"):
-                    if v[q] is not None and w[q] is not None:
+                    if isinstance(v.get(q), int | float) and isinstance(w.get(q), int | float):
                         delta[f"{key}.{q}"] = w[q] - v[q]
-            else:
+            elif isinstance(v, int | float) and isinstance(w, int | float):
                 delta[key] = w - v
         return dict(left=a, right=b, same_load=a["load_hash"] == b["load_hash"], delta=delta)
 

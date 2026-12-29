@@ -28,7 +28,7 @@ class Fleet:
         self.lock = asyncio.Lock()
         self.retired_errors = 0
         self.recoveries = 0
-        self.pending_health: dict[str, list[str]] = {}
+        self.pending_health: dict[str, list[tuple[dict[str, Any], float, float]]] = {}
         self.injected = 0
 
     def endpoints(self) -> dict[str, str]:
@@ -161,23 +161,32 @@ class Fleet:
                     verified = False
                 r.faults.pop(fid)
             audit = await self.bridge.audit()
-            confirmed = []
-            if verified and audit["ok"]:
-                confirmed = [*self.pending_health.pop(target.rid, []), fid]
-                self.recoveries += len(confirmed)
-            elif not verified and audit["ok"]:
-                self.pending_health.setdefault(target.rid, []).append(fid)
-            self.emit(
-                "recovery",
-                dict(
-                    **detail,
-                    verified=verified and audit["ok"],
-                    confirmed=confirmed,
-                    recovery_ms=round((time.monotonic() - recovery) * 1000, 3),
-                    impact_ms=round((time.monotonic() - started) * 1000, 3),
-                    audit=audit,
-                ),
-            )
+            if not verified or not audit["ok"]:
+                # Another network fault still owns this route. Removing one
+                # impairment is observable, but does not establish recovery.
+                if audit["ok"]:
+                    self.pending_health.setdefault(target.rid, []).append(
+                        (detail, started, recovery)
+                    )
+                self.emit("heal", dict(**detail, verified=False, audit=audit))
+                return
+
+            pending = self.pending_health.pop(target.rid, [])
+            pending.append((detail, started, recovery))
+            confirmed_at = time.monotonic()
+            for original, began, released in pending:
+                self.recoveries += 1
+                self.emit(
+                    "recovery",
+                    dict(
+                        **original,
+                        verified=True,
+                        confirmed=[original["fault_id"]],
+                        recovery_ms=round((confirmed_at - released) * 1000, 3),
+                        impact_ms=round((confirmed_at - began) * 1000, 3),
+                        audit=audit,
+                    ),
+                )
 
     async def close(self) -> dict[str, Any]:
         """Attempt every cleanup path, even after a failed start or failed sidecar."""

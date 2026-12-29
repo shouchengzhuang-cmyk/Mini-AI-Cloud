@@ -165,3 +165,33 @@ async def test_event_budget_exhaustion_cannot_bypass_teardown(
     saved = store.load(run.run_id)
     assert saved["status"] == "failed" and saved["error"]
     assert saved["watermark"] == len(store.events(run.run_id)) == 1
+
+
+async def test_overlapping_network_faults_delay_individual_health_confirmation(
+    tmp_path: Path,
+) -> None:
+    from storm.config import Fault
+
+    config = Config(
+        count=9,
+        rate=4,
+        faults=[
+            Fault(kind="latency", replica_id="r1", at_ms=0, duration_ms=200),
+            Fault(kind="disconnect", replica_id="r1", at_ms=0, duration_ms=750),
+        ],
+    )
+    archive = Archive(tmp_path)
+    run = Experiment(config, archive)
+    archive.create(run.state(), run.items)
+    await asyncio.wait_for(run.execute(), timeout=45)
+    events = archive.events(run.run_id)
+    assert run.status == "completed" and run.consistency and run.consistency["ok"]
+    faults = {e["detail"]["fault_id"] for e in events if e["kind"] == "fault"}
+    deferred = [e for e in events if e["kind"] == "heal"]
+    final = [e for e in events if e["kind"] == "recovery"]
+    assert len(deferred) == 1 and not deferred[0]["detail"]["verified"]
+    assert len(final) == 2 and {e["detail"]["fault_id"] for e in final} == faults
+    assert all(e["seq"] > deferred[0]["seq"] for e in final)
+    assert all(e["detail"]["verified"] and e["detail"]["audit"]["ok"] for e in final)
+    assert final[0]["detail"]["fault_id"] == deferred[0]["detail"]["fault_id"]
+    assert final[0]["detail"]["recovery_ms"] >= final[1]["detail"]["recovery_ms"]

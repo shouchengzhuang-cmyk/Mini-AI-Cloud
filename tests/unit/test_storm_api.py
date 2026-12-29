@@ -156,11 +156,15 @@ async def test_persisted_comparison_and_filtered_event_cursor(
             run.emit("arrival", item)
             run.emit("request", row)
         await run.flush()
+    legacy = controller.archive.load(ids[0])
+    legacy["metrics"]["engine_queue_ms"] = None
+    controller.archive.flush(legacy, [])
     response = await api.get(PREFIX + "/compare", params=dict(left=ids[0], right=ids[1]))
     result = response.raise_for_status().json()
     assert result["same_load"] is True
     assert result["delta"]["e2e_ms.p95"] == 6
     assert "ttft_ms.p50" not in result["delta"]
+    assert "engine_queue_ms.p50" not in result["delta"]
     cursor = 0
     for seq in (3, 4):
         page = await api.get(
