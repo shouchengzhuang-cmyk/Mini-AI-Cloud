@@ -32,7 +32,7 @@ flowchart LR
 |---|---|---|
 |[llm-d-inference-sim 60ea4f3](https://github.com/llm-d/llm-d-inference-sim/tree/60ea4f3e3e0ae251e7e483d31cece6072d62e809) Apache-2.0|`pkg/simulator/latencies.go`、`worker.go`、OpenAI 消息与队列上限。独立实现确定性仿真，真上游作为可选进程对照|Go 1.27.5、ZMQ、路由器、SQLite 等。`pkg/communication/http.go` 默认 `:%d`，禁止直接在宿主裸跑。升级重验监听地址、SSE、模型名与上限|
 |[AIPerf 9e90db4](https://github.com/ai-dynamo/aiperf/tree/9e90db48bdb5040230b0149987da0b8051b53396) Apache-2.0|按 `docs/tutorials/raw-payload-replay.md` 互操作。对照 `src/aiperf/metrics/types` 里的首 token、ITL 和 Goodput，单独保存本地统计口径|Python 3.11–3.13，aiohttp、pyzmq、NVIDIA 遥测和独立工具依赖。CLI 应在专用环境运行，主服务不加载。版本变更复验 CLI 参数和首块计数|
-|[Toxiproxy b8b62b6](https://github.com/Shopify/toxiproxy/tree/b8b62b6238c22ec86e944a25bdeb4bda05534011) MIT|独立服务和 HTTP API，参考 `api.go`、`toxics`、`cmd/server`，外部组件自行构建。仅拦截本次代理到本次副本|Go 1.27.0、gorilla/mux、Prometheus。每次进程随机鉴权，禁止发送全局 reset。抖动和 TCP 分包不保证逐包复现|
+|[Toxiproxy b8b62b6](https://github.com/Shopify/toxiproxy/tree/b8b62b6238c22ec86e944a25bdeb4bda05534011) MIT|独立服务和 HTTP API，参考 `api.go`、`toxics`、`cmd/server`，外部组件自行构建。仅拦截本次代理到本次副本|上游 go.mod 1.27.0，实测构建使用 Go 1.27.5、gorilla/mux、Prometheus。每次进程随机鉴权，禁止发送全局 reset。抖动和 TCP 分包不保证逐包复现|
 |[Alibaba PAI v2020 3858992](https://github.com/alibaba/clusterdata/tree/3858992ca41bf92082e6d6522ddf0bebd14e838b/cluster-trace-gpu-v2020) [CC BY 4.0](https://github.com/alibaba/clusterdata/blob/3858992ca41bf92082e6d6522ddf0bebd14e838b/cluster-trace-gpu-v2020/LICENSE)|取 `pai_job_no_estimate_100K.csv` 的首 32 KiB，丢尾部残行，773 条中投影 158 条单实例整卡 T4，删用户字段。详细出处与转换见 [Atlas](storm-atlas.md)|标准库 CSV，不依赖原模拟器。样本有前缀和筛选偏差，不能外推整个集群。版本变更需重审许可及字段|
 
 上游 Go 仓按精确 SHA 检出；另两仓按固定树选择源码、文档和授权，核验 Git blob。只分发注明来源的最小数据投影，不嵌入第三方源码树、模型、二进制或全量数据。

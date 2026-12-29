@@ -28,12 +28,12 @@ async with Network(binary) as net:
 
 ## 边车校验和隔离
 
-[Shopify Toxiproxy](https://github.com/Shopify/toxiproxy/tree/b8b62b6238c22ec86e944a25bdeb4bda05534011)，[MIT](https://github.com/Shopify/toxiproxy/blob/b8b62b6238c22ec86e944a25bdeb4bda05534011/LICENSE)，不随项目分发。由固定提交 git archive 导出的干净源码在 WSL 使用 Go 1.27.0 构建，先执行 `go mod verify`，再用 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -o /path/to/toxiproxy ./cmd/server`，Windows 目标替换为 `GOOS=windows` 和对应输出路径。只接受下列 SHA-256，更新须复核构建及两平台故障测试。
+[Shopify Toxiproxy](https://github.com/Shopify/toxiproxy/tree/b8b62b6238c22ec86e944a25bdeb4bda05534011)，[MIT](https://github.com/Shopify/toxiproxy/blob/b8b62b6238c22ec86e944a25bdeb4bda05534011/LICENSE)，不随项目分发。由固定提交 git archive 导出的干净源码在 WSL 使用 Go 1.27.5 构建，先执行 `go mod verify`，再用 `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath -o /path/to/toxiproxy ./cmd/server`，Windows 目标替换为 `GOOS=windows` 和对应输出路径。只接受下列 SHA-256，更新须复核构建及两平台故障测试。
 
 | 平台 | SHA-256 |
 |---|---|
-| Windows amd64 | `06bf1d38d9bbdb0981d011cb0c1f3fe5a716976637c32624f7152f4e2a9773b8` |
-| Linux amd64 | `277edb33f4feab55805a9bb4219f46279bf3b29cc6e1410110951362c9641bb2` |
+| Windows amd64 | `18c544b5c390ab489a9f1eef11c1a7e822fe87d6b277e4ece818621a03a813fa` |
+| Linux amd64 | `b64b383f39c1360d2595ad957c6654bafc9d9665521e0658a9fd440a6bc55f66` |
 
 仅在专用 STORM 进程及受信目录使用。控制端和数据端均绑定 127.0.0.1 动态端口。按本轮子 PID 查找控制监听，先验证匿名 401，再用每轮随机 Bearer 访问。禁用环境代理、重定向及日志输出。Windows 复用 scripts.observatory_job 的进程树 Job Object，Linux 在 exec 前设置父死信号并复查父 PID。回环绑定不能替代不受信任宿主上的租户隔离。
 

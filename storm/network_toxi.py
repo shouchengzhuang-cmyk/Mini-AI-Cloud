@@ -15,8 +15,8 @@ import psutil
 from storm.process import guarded
 
 HASHES = {
-    "win32": "06bf1d38d9bbdb0981d011cb0c1f3fe5a716976637c32624f7152f4e2a9773b8",
-    "linux": "277edb33f4feab55805a9bb4219f46279bf3b29cc6e1410110951362c9641bb2",
+    "win32": "18c544b5c390ab489a9f1eef11c1a7e822fe87d6b277e4ece818621a03a813fa",
+    "linux": "b64b383f39c1360d2595ad957c6654bafc9d9665521e0658a9fd440a6bc55f66",
 }
 
 

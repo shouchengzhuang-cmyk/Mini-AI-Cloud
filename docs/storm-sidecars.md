@@ -1,10 +1,10 @@
 # 离线复现 STORM 可选组件
 
-在 Linux x86-64 或 WSL2 x86-64 上生成 Linux/Windows amd64 的 Toxiproxy 和 llm-d 模拟器。脚本不会启动服务、克隆仓库、修改源工作树、安装 Go 或修改系统设置。机器需要 Python 3.12、Git、Go 1.27.0 和 1.27.5。一个版本可通过 PATH 的 go 命令提供，另一个使用已安装的版本命令或已有 Go toolchain 缓存。离线构建还需两套上游对应的模块缓存。
+在 Linux x86-64 或 WSL2 x86-64 上生成 Linux/Windows amd64 的 Toxiproxy 和 llm-d 模拟器。脚本不会启动服务、克隆仓库、修改源工作树、安装 Go 或修改系统设置。机器需要 Python 3.12、Git、Go 1.27.5。可使用已有 Go toolchain 缓存。离线构建还需两套上游对应的模块缓存。
 
 | 本地目录名 | 上游 | 固定提交 | Go |
 | --- | --- | --- | --- |
-| toxiproxy | [Shopify/toxiproxy](https://github.com/Shopify/toxiproxy/tree/b8b62b6238c22ec86e944a25bdeb4bda05534011) | b8b62b6238c22ec86e944a25bdeb4bda05534011 | 1.27.0 |
+| toxiproxy | [Shopify/toxiproxy](https://github.com/Shopify/toxiproxy/tree/b8b62b6238c22ec86e944a25bdeb4bda05534011) | b8b62b6238c22ec86e944a25bdeb4bda05534011 | 1.27.5 |
 | llm-d-inference-sim | [llm-d/llm-d-inference-sim](https://github.com/llm-d/llm-d-inference-sim/tree/60ea4f3e3e0ae251e7e483d31cece6072d62e809) | 60ea4f3e3e0ae251e7e483d31cece6072d62e809 | 1.27.5 |
 
 在 Mini 根目录执行以下命令。将 SRC 改为两个本地 Git 工作树的共同父目录，输出目录必须尚不存在。工具在构建子进程中强制 GOPROXY=off，沿用模块校验。预热缓存时，需先在各自固定提交目录用对应 Go 版本单独执行 go mod download 和 go mod verify。
@@ -23,9 +23,9 @@ dry-run 校验仓库 HEAD、工具链和校验设置，打印 Go 构建命令及
 
 | 目标 | 文件 | 实测 SHA-256 |
 | --- | --- | --- |
-| linux | toxiproxy | 277edb33f4feab55805a9bb4219f46279bf3b29cc6e1410110951362c9641bb2 |
+| linux | toxiproxy | b64b383f39c1360d2595ad957c6654bafc9d9665521e0658a9fd440a6bc55f66 |
 | linux | storm-llmd | 17aa52632268640fd6166a44bb82e12f09fce63a848fa612b20e2488857e2a3c |
-| windows | toxiproxy.exe | 06bf1d38d9bbdb0981d011cb0c1f3fe5a716976637c32624f7152f4e2a9773b8 |
+| windows | toxiproxy.exe | 18c544b5c390ab489a9f1eef11c1a7e822fe87d6b277e4ece818621a03a813fa |
 | windows | storm-llmd.exe | e722658e866e2c854f102979bb15114cc6f772c9048d50d8795176ab7baf09f7 |
 
 本次在 WSL Ubuntu 24.04 使用已有缓存离线构建两种目标，另用 sha256sum 复核四个结果。对照测试在测试进程内替换预期提交或预期摘要，均被拒绝且未生成目标目录。既有输出目录测试保留原文件。仓库不附二进制，若分发需单独处理上游许可证、声明和修改说明。
