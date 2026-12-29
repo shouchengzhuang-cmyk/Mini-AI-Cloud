@@ -20,7 +20,7 @@ from typer._click.core import Command
 from typer.core import TyperGroup, TyperOption
 from typer.main import get_command
 
-RELEASE_VERSION = "0.7.0"
+RELEASE_VERSION = "0.7.1"
 # Pin this alongside RELEASE_VERSION so retries cannot discover a different predecessor.
 PREVIOUS_RELEASE_TAG: str | None = "v0.6.0"
 ACTION_SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -480,7 +480,7 @@ def validate_p4_evidence(
         environment.get("chart_version") != RELEASE_VERSION
         or environment.get("chart_app_version") != RELEASE_VERSION
     ):
-        raise ReleaseGateError("P4 evidence Chart identity does not match v0.7.0")
+        raise ReleaseGateError("P4 evidence Chart identity does not match v0.7.1")
     expected_chart_digest = chart_directory_digest(root / CHART_ROOT)
     if environment.get("chart_digest") != expected_chart_digest:
         raise ReleaseGateError("P4 evidence Chart digest does not match the release Chart")

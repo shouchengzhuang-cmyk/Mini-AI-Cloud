@@ -204,7 +204,7 @@ def _mutate_json(
 
 
 def test_release_version_has_pinned_predecessor() -> None:
-    assert RELEASE_VERSION == "0.7.0"
+    assert RELEASE_VERSION == "0.7.1"
     assert PREVIOUS_RELEASE_TAG == "v0.6.0"
 
 

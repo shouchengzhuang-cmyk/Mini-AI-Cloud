@@ -1,8 +1,8 @@
-# Mini 0.7.0 · Convergence II 联合交付
+# Mini 0.7.1 · Convergence II 联合交付
 
-对应 Observatory 0.3.0。两仓分别按 `convergence-ii/v0.7.0` 和 `convergence-ii/v0.3.0` 定位。适用范围为单机 CPU 推理、Fake GPU 调度、隔离容器与临时单节点 Kind。生产发布仍受 [发布规则](release-policy.md) 约束。v0.6 文档和早期演练数据仅供追溯。
+对应 Observatory 0.3.1。两仓分别按 `v0.7.1` 和 `v0.3.1` 定位。适用范围为单机 CPU 推理、Fake GPU 调度、隔离容器与临时单节点 Kind。生产发布仍受 [发布规则](release-policy.md) 约束。v0.6 文档和早期演练数据仅供追溯。
 
-[联合架构与八张技术图](https://github.com/shouchengzhuang-cmyk/Observatory/blob/convergence-ii/v0.3.0/docs/architecture.md) · [安装、测试与回退](https://github.com/shouchengzhuang-cmyk/Observatory/blob/convergence-ii/v0.3.0/docs/release.md) · [性能原始数据与解读](https://github.com/shouchengzhuang-cmyk/Observatory/blob/convergence-ii/v0.3.0/docs/benchmark.md)
+[联合架构与八张技术图](https://github.com/shouchengzhuang-cmyk/Observatory/blob/v0.3.1/docs/architecture.md) · [安装、测试与回退](https://github.com/shouchengzhuang-cmyk/Observatory/blob/v0.3.1/docs/release.md) · [性能原始数据与解读](https://github.com/shouchengzhuang-cmyk/Observatory/blob/v0.3.1/docs/benchmark.md)
 
 ## 设计决策与调度
 

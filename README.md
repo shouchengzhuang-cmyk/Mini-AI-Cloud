@@ -2,11 +2,11 @@
 
 [Convergence II 联合交付与安全验收](docs/convergence-release.md) · [CPU 启动](docs/observatory-cpu.md)
 
-![Observatory CPU 流式推理](https://raw.githubusercontent.com/shouchengzhuang-cmyk/Observatory/convergence-ii/v0.3.0/docs/cpu-stream.png)
+![Observatory CPU 流式推理](https://raw.githubusercontent.com/shouchengzhuang-cmyk/Observatory/v0.3.1/docs/cpu-stream.png)
 
 *An evidence-driven experimental control plane for reliable AI workload scheduling and model serving.*
 
-Python distribution、CLI、Compose project 与默认镜像统一使用 `mini-ai-cloud` / `mini-cloud` 身份；当前准备版本为 `0.7.0`。本分支只完成发布准备，不代表已经创建 Git tag、GitHub Release 或部署生产。
+Python distribution、CLI、Compose project 与默认镜像统一使用 `mini-ai-cloud` / `mini-cloud` 身份；当前准备版本为 `0.7.1`。实际发布状态见 [Releases](https://github.com/shouchengzhuang-cmyk/Mini-AI-Cloud/releases)，发布不执行生产部署。
 
 Mini AI Cloud 是一个面向 AI 工作负载控制面正确性的轻量级实验平台。它重点研究在并发调度、Worker、Pod、Controller 故障和在线请求缩容时，如何依靠 PostgreSQL 这一状态真相源、lease、execution fencing 与 reconciliation，让任务和模型服务状态收敛。
 
