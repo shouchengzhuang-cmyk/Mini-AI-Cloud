@@ -323,6 +323,9 @@ def _retention() -> None:
     now = int(time.time() * 1000)
     for tenant_key, offset in zip(keys, (-3000, -1000, 60000), strict=True):
         store.put(_file_key(tenant_key), now + offset, b"bad-json")
+        # Separate storage eviction from writer-queue overflow tested below.
+        store.close()
+        store = RedisEvidence(url, capacity=2, ttl_seconds=30)
     store.put("dd", now - 60000, b"expired")
     store.close()
     with Redis.from_url(url) as redis:

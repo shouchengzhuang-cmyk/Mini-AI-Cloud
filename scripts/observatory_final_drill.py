@@ -53,6 +53,8 @@ async def orphan(db: Database) -> None:
                     },
                 )
             )
+    q = RedisQueue(REDIS)
+    d = OutboxDispatcher(db, q)
     for action in ("inspect", "quarantine", "restore"):
         assert (
             await review(
@@ -60,8 +62,9 @@ async def orphan(db: Database) -> None:
             )
             == 2
         )
-    q = RedisQueue(REDIS)
-    d = OutboxDispatcher(db, q)
+        if action == "quarantine":
+            assert await d.dispatch_once() == 0
+            assert await q.client.xlen(EVENT_STREAM) == 0
     assert await d.dispatch_once() == 2
     assert await d.dispatch_once() == 0
     assert await q.client.xlen(READY_STREAM) == 0

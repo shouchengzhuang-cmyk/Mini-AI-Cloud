@@ -33,6 +33,10 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 CHART="$ROOT/deploy/helm/mini-ai-cloud"
 KIND_VALUES="$CHART/ci/values-kind.yaml"
 DATA_STORES="$ROOT/deploy/kind-serving/10-data-stores.yaml"
+if [[ "${IMAGE##*/}" != *:* || "$IMAGE" == *@* || "$IMAGE" == *: ]]; then
+  echo "KIND_HELM_IMAGE must include a tag" >&2
+  exit 2
+fi
 CLUSTER="mac-$RUN_ID"
 CONTEXT="kind-$CLUSTER"
 RELEASE="mac-$RUN_ID"

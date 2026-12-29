@@ -15,7 +15,8 @@ WHERE e.aggregate_type='service' AND e.event_type='service.reconcile'
  AND e.created_at IN ('2026-12-29T06:13:29.861094Z','2026-12-29T06:13:30.234917Z')
  AND e.payload->>'reason'='created' AND e.payload->>'service_id'=e.aggregate_id::text
  AND e.payload->>'project_id' IS NOT NULL
- AND e.attempts=0 AND e.locked_by IS NULL AND e.locked_until IS NULL AND e.last_error IS NULL
+ AND e.attempts=0 AND e.locked_by IS NULL AND e.locked_until IS NULL
+ AND (e.last_error IS NULL OR e.last_error='QUARANTINED_NOT_SENT')
  AND NOT EXISTS (SELECT FROM projects p WHERE p.id::text=e.payload->>'project_id')
  AND NOT EXISTS (SELECT FROM model_services s WHERE s.id=e.aggregate_id)
  ORDER BY e.created_at
@@ -48,7 +49,7 @@ async def review(dsn: str, action: str, backup: Path | None) -> int:
             if backup is None or len(data) != 2 or data[0]["created_at"] == data[1]["created_at"]:
                 raise RuntimeError("Expected exactly both timestamps and a private backup path")
             if action == "quarantine":
-                if any(d["processed_at"] for d in data):
+                if any(d["processed_at"] or d["last_error"] for d in data):
                     raise RuntimeError("Already processed")
                 stamp = await conn.fetchval("SELECT to_json(transaction_timestamp())::text")
                 body = json.dumps({"before": data, "stamp": json.loads(stamp)})
@@ -59,17 +60,21 @@ async def review(dsn: str, action: str, backup: Path | None) -> int:
                     f.flush()
                     os.fsync(f.fileno())
                 await conn.execute(
-                    "UPDATE outbox_events SET processed_at=transaction_timestamp() "
-                    "WHERE id=ANY($1::uuid[])",
+                    "UPDATE outbox_events SET processed_at=transaction_timestamp(), "
+                    "last_error='QUARANTINED_NOT_SENT' WHERE id=ANY($1::uuid[])",
                     [d["id"] for d in data],
                 )
             elif action == "restore":
                 snapshot = json.loads(await asyncio.to_thread(backup.read_text))
-                expected = [dict(d, processed_at=snapshot["stamp"]) for d in snapshot["before"]]
+                expected = [
+                    dict(d, processed_at=snapshot["stamp"], last_error="QUARANTINED_NOT_SENT")
+                    for d in snapshot["before"]
+                ]
                 if not snapshot["stamp"] or data != expected:
                     raise RuntimeError("Changed since quarantine")
                 await conn.execute(
-                    "UPDATE outbox_events SET processed_at=NULL WHERE id=ANY($1::uuid[])",
+                    "UPDATE outbox_events SET processed_at=NULL, last_error=NULL "
+                    "WHERE id=ANY($1::uuid[])",
                     [d["id"] for d in data],
                 )
             else:
