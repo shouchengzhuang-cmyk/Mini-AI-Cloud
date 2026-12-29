@@ -1,5 +1,6 @@
+import asyncio
 from collections.abc import Awaitable, Callable
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import Response, StreamingResponse
@@ -7,6 +8,7 @@ from starlette.types import Send
 
 from api.dependencies import get_principal
 from api.errors import APIError
+from api.observatory_gateway import TRACE_HEADER, GatewayTraces
 from api.schemas.gateway import OpenAIModelList, OpenAIProxyRequest
 from api.services.gateway import GatewayForwardResult, GatewayService, _await_cancel_safe
 from core.rbac import Permission, Principal, PrincipalKind, require_permission
@@ -107,19 +109,44 @@ async def _proxy(
     principal: Principal,
     request: Request,
     payload: OpenAIProxyRequest,
-    path: str,
+    path: Literal["/v1/chat/completions", "/v1/completions"],
 ) -> Response:
     assert principal.project_id is not None
-    result = await gateway.forward(
-        project_id=principal.project_id,
-        public_model=payload.model,
-        path=path,
-        payload=payload.model_dump(mode="json"),
-        request_headers=request.headers,
-        stream_requested=payload.stream,
-        client_disconnected=request.is_disconnected,
-    )
-    return _gateway_response(result)
+    recorder: GatewayTraces | None = getattr(request.app.state, "gateway_traces", None)
+    trace = recorder.begin(principal.project_id, path, payload.stream) if recorder else None
+    try:
+        result = await gateway.forward(
+            project_id=principal.project_id,
+            public_model=payload.model,
+            path=path,
+            payload=payload.model_dump(mode="json"),
+            request_headers=request.headers,
+            stream_requested=payload.stream,
+            client_disconnected=request.is_disconnected,
+            trace=trace,
+        )
+    except APIError as exc:
+        if trace:
+            trace.status_code = exc.status_code
+            trace.terminate("route_error", exc.code, streaming=False)
+            trace.duration_ms = trace.elapsed()
+            exc.headers[TRACE_HEADER] = str(trace.request_id)
+        raise
+    except asyncio.CancelledError:
+        if trace:
+            trace.terminate("client_disconnect", "CLIENT_DISCONNECTED", streaming=False)
+            trace.duration_ms = trace.elapsed()
+        raise
+    except Exception:
+        if trace:
+            trace.terminate("internal_error", "INTERNAL_SERVER_ERROR", streaming=False)
+            trace.duration_ms = trace.elapsed()
+        raise
+    response = _gateway_response(result)
+    if trace:
+        trace.status_code = result.status_code
+        response.headers[TRACE_HEADER] = str(trace.request_id)
+    return response
 
 
 def _gateway_response(result: GatewayForwardResult) -> Response:

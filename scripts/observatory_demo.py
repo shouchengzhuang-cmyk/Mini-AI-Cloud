@@ -31,6 +31,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 
 from api.dependencies import get_principal, require_api_permission
 from api.main import create_app
+from api.observatory_recovery import LeaseCheck
 from api.schemas.tasks import TaskCreate
 from api.services.tasks import TaskService
 from core.config import Settings
@@ -41,6 +42,8 @@ from core.redis import RedisQueue
 from models import Base
 from repositories.identity import ApiKeyRepository
 from scheduler.evidence import DecisionRecorder
+from scripts.observatory_lease import expire_demo_lease
+from scripts.observatory_probe import probe_runtime
 from worker.fake_runtime import FakeComputeRuntime
 from worker.main import WorkerService
 from worker.runtime import ExecutionSpec, RuntimeHandle
@@ -81,16 +84,28 @@ class MemoryDatabase(Database):
 
 
 class DemoRuntime(FakeComputeRuntime):
-    def __init__(self, delay: float) -> None:
+    def __init__(self, delay: float, db: Database, settings: Settings, project: uuid.UUID) -> None:
+        self.db, self.settings, self.project = db, settings, project
         super().__init__(delay_seconds=delay)
+        self.checks: dict[tuple[uuid.UUID, uuid.UUID], LeaseCheck] = {}
         self.failed_once: set[uuid.UUID] = set()
 
     async def prepare(self, spec: ExecutionSpec) -> RuntimeHandle:
         handle = await super().prepare(spec)
-        return replace(handle, native=(spec.command[-1], spec.task_id))
+        return replace(handle, native=(spec.command[-1], spec.task_id, spec.execution_id))
 
     async def wait(self, handle: RuntimeHandle) -> int:
-        kind, task_id = cast(tuple[str, uuid.UUID], handle.native)
+        kind, task_id, execution_id = cast(tuple[str, uuid.UUID, uuid.UUID], handle.native)
+        if kind == "lease":
+            await asyncio.sleep(min(2, self.delay_seconds))
+            await expire_demo_lease(
+                self.db,
+                self.settings,
+                project_id=self.project,
+                task_id=task_id,
+                execution_id=execution_id,
+                checks=self.checks,
+            )
         if kind == "long":
             await asyncio.sleep(self.delay_seconds * 3)
         status = await super().wait(handle)
@@ -103,7 +118,7 @@ class DemoRuntime(FakeComputeRuntime):
 
 class Submission(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    scenario: Literal["single", "batch", "retry"]
+    scenario: Literal["single", "batch", "retry", "lease"]
 
 
 class DemoGate:
@@ -114,10 +129,10 @@ class DemoGate:
         r"auth/whoami|projects/current|projects/[0-9a-f-]+/quota|"
         r"tasks(?:/[0-9a-f-]+(?:/timeline|/scheduling|/logs)?)?|workers|"
         r"services(?:/[0-9a-f-]+/replicas)?|observatory/(?:workers/[\w.-]+/devices|"
-        r"tasks/[0-9a-f-]+/decisions)))"
+        r"tasks/[0-9a-f-]+/(?:decisions|recovery)|gateway/traces)))"
     )
     writes = re.compile(
-        r"/(?:observatory-demo/(?:session|submit|logout)|api/v1/tasks/[0-9a-f-]+/cancel)"
+        r"/(?:observatory-demo/(?:session|submit|logout|probe)|api/v1/tasks/[0-9a-f-]+/cancel)"
     )
 
     def __init__(self, app: ASGIApp, port: int) -> None:
@@ -288,6 +303,8 @@ async def running_demo(port: int, delay: float, uri: str) -> AsyncIterator[DemoG
             accelerator_inventory_providers="fake",
             scheduler_poll_interval=0.15,
             reaper_interval=0.5,
+            service_reconcile_interval=0.4,
+            service_health_interval=1,
             heartbeat_interval=1,
             lease_renew_interval=1,
             worker_shutdown_timeout=0.5,
@@ -306,13 +323,15 @@ async def running_demo(port: int, delay: float, uri: str) -> AsyncIterator[DemoG
             database=db,
             queue=queue,
             start_control_plane=True,
-            decision_recorder=DecisionRecorder(),
+            decision_recorder=DecisionRecorder(directory=Path(directory)),
             enable_fake_serving=False,
         )
         async with app.router.lifespan_context(app):
             project, user = await bootstrap(app, settings)
             install_routes(app, settings, db, project, user)
-            runtime = RuntimeRegistry({"fake": DemoRuntime(delay)})
+            simulator = DemoRuntime(delay, db, settings, project)
+            app.state.demo_lease_checks = simulator.checks
+            runtime = RuntimeRegistry({"fake": simulator})
             workers = []
             for i in range(2):
                 name = f"demo-node-{i + 1}"
@@ -324,7 +343,7 @@ async def running_demo(port: int, delay: float, uri: str) -> AsyncIterator[DemoG
                 await connect_queue(worker.queue, redis)
                 worker.runtime = worker.executor.runtime = runtime
                 workers.append(worker)
-            async with asyncio.TaskGroup() as group:
+            async with probe_runtime(app, db), asyncio.TaskGroup() as group:
                 for worker in workers:
                     group.create_task(worker.run())
                 try:

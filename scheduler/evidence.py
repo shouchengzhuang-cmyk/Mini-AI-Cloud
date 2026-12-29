@@ -7,13 +7,17 @@ from collections import OrderedDict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from hashlib import sha256
+from pathlib import Path
 from threading import Lock
 
+from pydantic import TypeAdapter
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from models.scheduling import PlacementAttempt
+from scheduler.evidence_store import EvidenceStore
 from scheduler.policies import Placement, TaskSnapshot, WorkerSnapshot
 
 _LOG = logging.getLogger(__name__)
@@ -104,16 +108,24 @@ def _snapshot(
 
 
 type _Key = tuple[uuid.UUID, uuid.UUID, uuid.UUID]
+_SNAPSHOT = TypeAdapter(DecisionSnapshot)
+
+
+def _file_key(key: _Key) -> str:
+    return sha256(b"".join(item.bytes for item in key)).hexdigest()[:32]
 
 
 class DecisionRecorder:
-    """Process-local observation. Database rows remain the only authority for outcomes."""
+    """Bounded observation. Database rows remain the only authority for outcomes."""
 
-    def __init__(self, *, capacity: int = 256, ttl_seconds: int = 900) -> None:
+    def __init__(
+        self, *, capacity: int = 256, ttl_seconds: int = 900, directory: Path | None = None
+    ) -> None:
         if not 1 <= capacity <= 1024 or not 1 <= ttl_seconds <= 3600:
             raise ValueError("invalid decision evidence retention limits")
         self._capacity = capacity
         self._ttl = ttl_seconds
+        self._disk = EvidenceStore(directory, capacity, ttl_seconds) if directory else None
         self._lock = Lock()
         self._records: OrderedDict[_Key, tuple[float, DecisionSnapshot]] = OrderedDict()
 
@@ -122,15 +134,46 @@ class DecisionRecorder:
         while self._records and next(iter(self._records.values()))[0] <= cutoff:
             self._records.popitem(last=False)
 
+    @property
+    def shared(self) -> bool:
+        return self._disk is not None
+
     def get(
         self, project_id: uuid.UUID, task_id: uuid.UUID, attempt_id: uuid.UUID
     ) -> DecisionSnapshot | None:
+        return self.get_many(project_id, task_id, [attempt_id]).get(attempt_id)
+
+    def get_many(
+        self, project_id: uuid.UUID, task_id: uuid.UUID, attempts: list[uuid.UUID]
+    ) -> dict[uuid.UUID, DecisionSnapshot]:
+        if not attempts:
+            return {}
+        if self._disk:
+            keys = {_file_key((project_id, task_id, attempt)): attempt for attempt in attempts}
+            result = {}
+            try:
+                for key, payload in self._disk.read(set(keys)).items():
+                    try:
+                        snapshot = _SNAPSHOT.validate_json(payload, strict=True)
+                    except ValueError:
+                        continue
+                    if snapshot.captured_at.tzinfo and len(snapshot.candidates) <= MAX_WORKERS:
+                        result[keys[key]] = snapshot
+            except Exception:
+                _LOG.warning("decision observer could not read shared evidence")
+            return result
         with self._lock:
             self._expire()
-            record = self._records.get((project_id, task_id, attempt_id))
-            return record[1] if record else None
+            return {
+                attempt: record[1]
+                for attempt in attempts
+                if (record := self._records.get((project_id, task_id, attempt)))
+            }
 
     def _store(self, key: _Key, snapshot: DecisionSnapshot) -> None:
+        if self._disk:
+            self._disk.put(_file_key(key), _SNAPSHOT.dump_json(snapshot))
+            return
         with self._lock:
             self._expire()
             self._records[key] = (time.monotonic(), snapshot)

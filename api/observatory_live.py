@@ -11,6 +11,8 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, Response
 
 from api.observatory_evidence import install_evidence
+from api.observatory_gateway import install_gateway_traces
+from api.observatory_recovery import install_recovery
 
 DIST = Path(__file__).resolve().parents[1] / "web" / "observatory" / "dist"
 CONTROL_MODE = '<meta name="observatory-mode" content="control">'
@@ -97,6 +99,8 @@ def install_observatory(app: FastAPI) -> None:
 
     if template:
         install_evidence(app)
+        install_gateway_traces(app)
+        install_recovery(app)
 
         @app.get("/observatory/{name:path}", include_in_schema=False)
         async def asset(name: str) -> Response:

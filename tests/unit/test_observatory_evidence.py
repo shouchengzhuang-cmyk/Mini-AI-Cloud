@@ -1,8 +1,13 @@
 """Real SQLite transactions, scheduler and API. Only authentication is injected."""
 
+import asyncio
+import multiprocessing
 import uuid
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from datetime import UTC, datetime
+from pathlib import Path
+from threading import Barrier
 from types import SimpleNamespace
 
 import pytest
@@ -25,8 +30,8 @@ from repositories.reservations import ReservationRepository
 from repositories.scheduling import task_snapshot
 from repositories.tasks import TaskRepository
 from repositories.workers import WorkerRepository
-from scheduler import evidence
-from scheduler.evidence import DecisionRecorder
+from scheduler import evidence, evidence_store
+from scheduler.evidence import DecisionRecorder, DecisionSnapshot, RequestEvidence
 from scheduler.global_scheduler import GlobalScheduler
 
 PROJECT = uuid.UUID(int=1)
@@ -151,8 +156,11 @@ async def test_dual_permission_required(db: Database, role: ProjectRole) -> None
             assert result.json()["error"]["code"] == "PERMISSION_DENIED"
 
 
-async def test_actual_policy_ranking_and_evidence_isolation(db: Database) -> None:
-    recorder = DecisionRecorder()
+@pytest.mark.parametrize("shared", [False, True])
+async def test_actual_policy_ranking_and_evidence_isolation(
+    db: Database, shared: bool, tmp_path: Path
+) -> None:
+    recorder = DecisionRecorder(directory=tmp_path if shared else None)
     task_id = await _task(db)
     scheduler = _scheduler(db, recorder)
     await _node(db, "cpu-only", cards=0)
@@ -285,8 +293,11 @@ async def test_observation_is_optional_and_can_expire(
         assert expired["snapshot_gap"] == "not_captured_or_expired"
 
 
-async def test_rollback_does_not_publish_snapshot(db: Database) -> None:
-    recorder = DecisionRecorder()
+@pytest.mark.parametrize("shared", [False, True])
+async def test_rollback_does_not_publish_snapshot(
+    db: Database, shared: bool, tmp_path: Path
+) -> None:
+    recorder = DecisionRecorder(directory=tmp_path if shared else None)
     task_id = await _task(db)
     async with db.session() as session:
         task = await session.get(Task, task_id)
@@ -356,3 +367,132 @@ async def test_candidate_budget_keeps_actual_winner(db: Database) -> None:
         assert len(snap["candidates"]) == evidence.MAX_WORKERS
         assert snap["candidates"][0]["worker_id"] == "winner"
         assert snap["candidates"][0]["rank"] == 1
+
+
+def _publish_in_subprocess(directory: Path, barrier: Barrier, number: int) -> None:
+    # Each scheduler owns a disposable DB so neither test writer serializes
+    # behind the other's SQLite transactions. Only the evidence directory is shared.
+    async def publish() -> None:
+        db = Database(f"sqlite+aiosqlite:///{directory / f'{number}.db'}")
+        try:
+            async with db.engine.begin() as conn:
+                await conn.run_sync(Base.metadata.create_all)
+            async with db.session() as session, session.begin():
+                session.add(Project(id=PROJECT, name="Project", slug="project"))
+            await _node(db, f"node-{number}")
+            await _task(db)
+            recorder = DecisionRecorder(directory=directory)
+            assert (await _scheduler(db, recorder).run_once()).placed
+            async with db.session() as session:
+                attempt = (await session.scalars(select(PlacementAttempt))).one()
+                snapshot = recorder.get(PROJECT, attempt.task_id, attempt.id)
+                assert snapshot is not None
+                barrier.wait(timeout=30)
+                for i in range(12):
+                    recorder._store((PROJECT, OTHER, uuid.UUID(int=number * 100 + i)), snapshot)
+        finally:
+            await db.dispose()
+
+    asyncio.run(publish())
+
+
+async def test_two_process_writers_then_api_restart(tmp_path: Path) -> None:
+    context = multiprocessing.get_context("spawn")
+    barrier = context.Barrier(2)
+    writers = [
+        context.Process(target=_publish_in_subprocess, args=(tmp_path, barrier, i)) for i in (1, 2)
+    ]
+    for writer in writers:
+        writer.start()
+    for writer in writers:
+        await asyncio.to_thread(writer.join, 90)
+        assert writer.exitcode == 0
+    reader = DecisionRecorder(directory=tmp_path)
+    for i in (1, 2):
+        db = Database(f"sqlite+aiosqlite:///{tmp_path / f'{i}.db'}")
+        try:
+            async with db.session() as session:
+                attempt = (await session.scalars(select(PlacementAttempt))).one()
+                task_id = attempt.task_id
+            async with _client(db, reader) as client:
+                history = await client.get(f"{ROOT}/tasks/{task_id}/decisions")
+                row = history.json()["items"][0]
+                assert row["outcome"] == "placed" and row["snapshot_gap"] is None
+                assert row["snapshot"]["candidates"][0]["worker_id"] == f"node-{i}"
+            assert reader.get(OTHER, task_id, attempt.id) is None
+            assert reader.get(PROJECT, OTHER, attempt.id) is None
+            ids = [uuid.UUID(int=i * 100 + k) for k in range(12)]
+            copies = reader.get_many(PROJECT, OTHER, ids)
+            assert set(copies) == set(ids)
+            assert all(s.candidates[0].worker_id == f"node-{i}" for s in copies.values())
+        finally:
+            await db.dispose()
+
+
+def test_shared_cache_retention_and_corrupt_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = 1_800_000_000_000_000_000
+    monkeypatch.setattr(evidence_store, "time_ns", lambda: now)
+    recorder = DecisionRecorder(directory=tmp_path, capacity=2, ttl_seconds=10)
+    snapshot = DecisionSnapshot(
+        datetime.now(UTC),
+        "mini.choose_placement/v1",
+        0,
+        False,
+        RequestEvidence("docker", 0, 0, 0, 0, None),
+        (),
+    )
+    attempts = [uuid.uuid4() for _ in range(3)]
+    for i, attempt in enumerate(attempts):
+        record = replace(snapshot, request=replace(snapshot.request, cpu_millicores=i))
+        recorder._store((PROJECT, OTHER, attempt), record)
+        now += 1_000_000_000
+    assert set(recorder.get_many(PROJECT, OTHER, attempts)) == set(attempts[1:])
+    first, second = sorted(tmp_path.rglob("*.json"))
+    first.write_bytes(b"{")
+    unrelated = first.with_name("unrelated.json")
+    unrelated.write_text("unrelated")
+    reader = DecisionRecorder(directory=tmp_path)
+    assert reader.get_many(PROJECT, OTHER, attempts) == {attempts[2]: record}
+    first.write_bytes(second.read_bytes())
+    assert reader.get(PROJECT, OTHER, attempts[1]) is None
+    now += 9_000_000_000
+    assert not reader.get_many(PROJECT, OTHER, attempts)
+    assert list(tmp_path.rglob("*.json")) == [unrelated]
+
+
+def test_shared_store_rejects_non_directory(tmp_path: Path) -> None:
+    root = tmp_path / "observatory-decisions-v1"
+    root.write_text("unrelated")
+    recorder = DecisionRecorder(directory=tmp_path)
+    assert recorder.get(PROJECT, OTHER, uuid.uuid4()) is None
+    assert root.read_text() == "unrelated"
+
+
+async def test_shared_cache_lock_timeout_preserves_outcome(db: Database, tmp_path: Path) -> None:
+    recorder = DecisionRecorder(directory=tmp_path)
+    await _node(db, "ready")
+    task_id = await _task(db)
+    with evidence_store._locked(tmp_path / "observatory-decisions-v1"):
+        assert (await _scheduler(db, recorder).run_once()).placed
+    async with _client(db, recorder) as client:
+        history = await client.get(f"{ROOT}/tasks/{task_id}/decisions")
+        row = history.json()["items"][0]
+        assert row["outcome"] == "placed" and row["snapshot"] is None
+
+
+def test_shared_recorder_requires_opt_in_and_absolute_directory(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from api.main import create_app
+
+    monkeypatch.setenv("MINI_OBSERVATORY_EVIDENCE_DIR", str(tmp_path))
+    monkeypatch.delenv("MINI_OBSERVATORY_ENABLED", raising=False)
+    assert create_app().state.observatory_recorder is None
+    monkeypatch.setenv("MINI_OBSERVATORY_ENABLED", "1")
+    assert create_app().state.observatory_recorder.shared
+    local = DecisionRecorder()
+    assert create_app(decision_recorder=local).state.observatory_recorder is local
+    monkeypatch.setenv("MINI_OBSERVATORY_EVIDENCE_DIR", "relative")
+    assert create_app().state.observatory_recorder is None

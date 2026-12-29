@@ -17,9 +17,10 @@ from anyio import CancelScope
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.errors import APIError
+from api.observatory_gateway import GatewayTrace, trace_code
 from api.schemas.gateway import OpenAIModelList, OpenAIModelObject
 from core.database import Database
-from core.enums import ErrorCode
+from core.enums import AcceleratorVendor, ErrorCode
 from core.logging import get_logger
 from core.metrics import (
     GATEWAY_DURATION,
@@ -203,6 +204,8 @@ class _RequestAccounting:
     started_at: datetime
     started_monotonic: float
     logical_started_monotonic: float
+    trace: GatewayTrace | None = None
+    sse: bool = False
     tracked_in_memory: bool = False
     time_to_first_token_seconds: float | None = None
     token_usage: ReportedTokenUsage | None = None
@@ -315,8 +318,9 @@ class GatewayService:
         request_headers: Mapping[str, str],
         stream_requested: bool,
         client_disconnected: Callable[[], Awaitable[bool]],
+        trace: GatewayTrace | None = None,
     ) -> GatewayForwardResult:
-        request_id = uuid.uuid4()
+        request_id = trace.request_id if trace else uuid.uuid4()
         request_started_at = datetime.now(UTC)
         request_started_monotonic = time.monotonic()
         excluded_vendors: set[str] = set()
@@ -360,7 +364,12 @@ class GatewayService:
                         error_code=ErrorCode.NO_HEALTHY_REPLICA.value,
                     )
                     raise fallback.failure.error from fallback.failure.__cause__
+                if trace:
+                    trace.service_id = anchor.id
+                    trace.model_variant_id = anchor.model_variant_id
+                    trace.logical_model_id = anchor.logical_model_id
                 unavailable_accounting = _RequestAccounting(
+                    trace=trace,
                     request_id=request_id,
                     project_id=project_id,
                     service_id=anchor.id,
@@ -396,6 +405,7 @@ class GatewayService:
             )
             try:
                 result = await self._forward_route(
+                    trace=trace,
                     route=route,
                     request_id=request_id,
                     project_id=project_id,
@@ -423,6 +433,8 @@ class GatewayService:
                 if not await self._release_request_attempt(failure.accounting):
                     await self._finalize_predispatch_failure(failure)
                     raise failure.error from failure.__cause__
+                if trace:
+                    trace.mark("fallback", trace_code(failure.error.code))
                 excluded_vendors.add(route.selected_vendor)
                 fallback = _FallbackAttempt(
                     request_id=request_id,
@@ -574,6 +586,7 @@ class GatewayService:
         client_disconnected: Callable[[], Awaitable[bool]],
         request_started_monotonic: float,
         route_completion: _RouteCompletion,
+        trace: GatewayTrace | None = None,
     ) -> GatewayForwardResult:
         if path not in {"/v1/chat/completions", "/v1/completions"}:
             raise ValueError("unsupported gateway upstream path")
@@ -589,7 +602,18 @@ class GatewayService:
         upstream_model = route.upstream_model
         gpu_count = route.gpu_count
 
+        if trace:
+            trace.service_id = service_id
+            trace.replica_id = selection.replica_id
+            trace.logical_model_id = route.logical_model_id
+            trace.model_variant_id = route.model_variant_id
+            trace.vendor = (
+                route.selected_vendor if route.selected_vendor in set(AcceleratorVendor) else None
+            )
+            trace.mark("route_selected", str(service_id))
+            trace.mark("replica_acquired", str(selection.replica_id))
         accounting = _RequestAccounting(
+            trace=trace,
             request_id=request_id,
             project_id=project_id,
             service_id=service_id,
@@ -653,6 +677,8 @@ class GatewayService:
                 timeout=self.timeout,
             )
             async with asyncio.timeout(_remaining_seconds(first_token_deadline)):
+                if trace:
+                    trace.mark("dispatch")
                 upstream = await self.http_client.send(
                     request,
                     stream=True,
@@ -736,6 +762,8 @@ class GatewayService:
             )
             raise
 
+        if trace:
+            trace.mark("headers", str(upstream.status_code))
         if upstream.is_redirect:
             await self._close_upstream_and_finalize(
                 upstream,
@@ -827,7 +855,10 @@ class GatewayService:
                     headers={"Retry-After": "1"},
                 )
             accounting.time_to_first_token_seconds = max(0.0, time.monotonic() - started_monotonic)
-            usage_observer = _SSEUsageObserver()
+            if trace:
+                trace.chunk()
+            accounting.sse = True
+            usage_observer = _SSEUsageObserver(trace)
             usage_observer.feed(first_chunk)
 
             async def cleanup_stream() -> None:
@@ -969,6 +1000,8 @@ class GatewayService:
             except StopAsyncIteration:
                 break
             if chunk and accounting.time_to_first_token_seconds is None:
+                if accounting.trace:
+                    accounting.trace.chunk()
                 accounting.time_to_first_token_seconds = max(
                     0.0, time.monotonic() - accounting.started_monotonic
                 )
@@ -1119,12 +1152,17 @@ class GatewayService:
         async with accounting.finalize_lock:
             if accounting.finalized:
                 return
+            trace = accounting.trace
+            if trace:
+                trace.terminate(outcome, error_code, streaming=accounting.sse)
             release_completed = await self._persist_request_finalization(
                 accounting,
                 outcome=outcome,
                 error_code=error_code,
                 completed=completed,
             )
+            if trace:
+                trace.duration_ms = trace.elapsed()
             if release_completed:
                 accounting.finalized = True
 
@@ -1145,6 +1183,10 @@ class GatewayService:
                             generation=accounting.selection.generation,
                             execution_id=accounting.selection.execution_id,
                         )
+                    if accounting.trace:
+                        accounting.trace.mark(
+                            "release", "released" if released else "fence_rejected"
+                        )
                     if not released:
                         self.logger.warning(
                             "gateway endpoint request release was rejected by its fence",
@@ -1153,6 +1195,8 @@ class GatewayService:
                             generation=accounting.selection.generation,
                         )
                 except Exception:
+                    if accounting.trace:
+                        accounting.trace.mark("release", "failed")
                     self.logger.exception(
                         "failed to persist gateway endpoint request release",
                         service_id=str(accounting.service_id),
@@ -1186,6 +1230,8 @@ class GatewayService:
     ) -> bool:
         duration = max(0.0, time.monotonic() - accounting.started_monotonic)
         if not await self._release_request_attempt_inner(accounting):
+            if accounting.trace:
+                accounting.trace.mark("usage", "skipped_release_failed")
             return False
 
         _observe_gateway(outcome, accounting.logical_started_monotonic)
@@ -1205,7 +1251,7 @@ class GatewayService:
         allocated_gpu_seconds = duration_decimal * accounting.gpu_count if completed else None
         try:
             async with self.database.session() as session, session.begin():
-                await UsageRepository.record_serving_request(
+                _, inserted = await UsageRepository.record_serving_request(
                     session,
                     request_id=accounting.request_id,
                     project_id=accounting.project_id,
@@ -1241,7 +1287,14 @@ class GatewayService:
                         reported_usage.total_tokens if reported_usage is not None else None
                     ),
                 )
+            if accounting.trace:
+                accounting.trace.total_tokens = (
+                    reported_usage.total_tokens if reported_usage else None
+                )
+                accounting.trace.mark("usage", "recorded" if inserted else "already_recorded")
         except Exception:
+            if accounting.trace:
+                accounting.trace.mark("usage", "failed")
             self.logger.exception(
                 "failed to persist serving request usage",
                 request_id=str(accounting.request_id),
@@ -1253,7 +1306,8 @@ class GatewayService:
 class _SSEUsageObserver:
     """Observe a bounded SSE event stream without buffering the proxied body."""
 
-    def __init__(self) -> None:
+    def __init__(self, trace: GatewayTrace | None = None) -> None:
+        self._trace = trace
         self._line_buffer = bytearray()
         self._data_lines: list[bytes] = []
         self._event_bytes = 0
@@ -1318,6 +1372,8 @@ class _SSEUsageObserver:
             payload = json.loads(data)
         except (json.JSONDecodeError, UnicodeDecodeError):
             return
+        if self._trace:
+            self._trace.observe_delta(payload)
         observed = _reported_usage_from_payload(payload)
         if observed is not None:
             self.usage = observed

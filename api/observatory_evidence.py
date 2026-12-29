@@ -1,5 +1,6 @@
 """Read-only, project-scoped evidence for the optional Observatory client."""
 
+import asyncio
 import uuid
 from datetime import UTC, datetime
 from typing import Annotated, Literal
@@ -122,6 +123,7 @@ class ReservationEvidence(ResponseModel):
 
 
 class TaskDecisions(ResponseModel):
+    storage: Literal["disabled", "process", "host"]
     task_id: uuid.UUID
     items: list[AttemptEvidence]
     reservations: list[ReservationEvidence]
@@ -244,8 +246,15 @@ async def task_decisions(
         ).all()
 
     items: list[AttemptEvidence] = []
+    snapshots = (
+        await asyncio.to_thread(
+            recorder.get_many, project, task_id, [row.id for row in attempts[:limit]]
+        )
+        if recorder
+        else {}
+    )
     for row in attempts[:limit]:
-        snapshot = recorder.get(project, task_id, row.id) if recorder else None
+        snapshot = snapshots.get(row.id)
         gap = None
         if snapshot is None:
             gap = "not_captured_or_expired" if recorder else "observer_unavailable"
@@ -260,6 +269,7 @@ async def task_decisions(
             )
         )
     return TaskDecisions(
+        storage="disabled" if recorder is None else "host" if recorder.shared else "process",
         task_id=task_id,
         items=items,
         reservations=[ReservationEvidence.model_validate(r) for r in reservations[:limit]],

@@ -1,3 +1,4 @@
+import os
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -70,6 +71,12 @@ def create_app(
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings.log_level)
     logger = get_logger("api")
+    evidence_dir = os.environ.get("MINI_OBSERVATORY_EVIDENCE_DIR")
+    if decision_recorder is None and os.getenv("MINI_OBSERVATORY_ENABLED") == "1" and evidence_dir:
+        if Path(evidence_dir).is_absolute():
+            decision_recorder = DecisionRecorder(directory=Path(evidence_dir))
+        else:
+            logger.warning("Ignoring relative MINI_OBSERVATORY_EVIDENCE_DIR")
     resolved_database = database or Database(resolved_settings.database_url)
     resolved_queue = queue or RedisQueue(
         resolved_settings.redis_url,
