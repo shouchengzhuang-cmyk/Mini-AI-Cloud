@@ -1,0 +1,167 @@
+"""Check local home exclusivity, operator controls and a private Mini ledger."""
+
+import asyncio
+import json
+import os
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
+
+from storm import experiment
+from storm.__main__ import exclusive, prepare, publish, running
+from storm.api import Controller
+from storm.archive import Archive
+from storm.config import Action, Config
+from storm.experiment import Experiment
+from storm.fleet import Fleet
+
+
+def _key() -> str:
+    return str(uuid4())
+
+
+def test_home_exclusivity_and_stale_pid_record(tmp_path: Path) -> None:
+    home = tmp_path / "owned"
+    prepare(home)
+    with exclusive(home):
+        with pytest.raises(OSError):
+            with exclusive(home):
+                pytest.fail("second owner must not enter")
+        publish(home, "http://127.0.0.1:0/storm", "test-run")
+        info = running(home)
+        assert info is not None and info["pid"] == os.getpid()
+        stale = info | dict(start=info["start"] - 1)
+        (home / "service.json").write_text(json.dumps(stale), encoding="utf-8")
+        assert running(home) is None
+    with exclusive(home):
+        prepare(home)
+    unrelated = tmp_path / "unrelated"
+    unrelated.mkdir()
+    (unrelated / "notes").write_text("keep", encoding="utf-8")
+    with pytest.raises(ValueError):
+        prepare(unrelated)
+    assert not (unrelated / "owner").exists()
+
+
+async def test_backlog_pause_resume_and_emergency_stop(tmp_path: Path) -> None:
+    controller = Controller(tmp_path)
+    spec = Config(
+        nodes=1,
+        slots=1,
+        rate=50,
+        concurrency=1,
+        count=100,
+        output_tokens=256,
+        timeout_ms=10000,
+        profile="balanced",
+    )
+    try:
+        snapshot = await controller.mutate(_key(), spec)
+        rid = snapshot["run_id"]
+        exp = controller.current
+        assert exp is not None
+        async with asyncio.timeout(25):
+            while len(exp.waiting) < 2:
+                assert controller.busy(), exp.error
+                await asyncio.sleep(0.02)
+        pause = _key()
+        paused = await controller.mutate(pause, Action(action="pause"), rid)
+        assert paused["status"] == "paused" and paused["sample"]["waiting"] >= 2
+        before = sum(e["kind"] == "arrival" for e in exp.events)
+        await asyncio.sleep(0.12)
+        same = await controller.mutate(pause, Action(action="pause"), rid)
+        assert same["elapsed_ms"] == paused["elapsed_ms"]
+        assert before == sum(e["kind"] == "arrival" for e in exp.events)
+        with pytest.raises(HTTPException) as duplicate:
+            await controller.mutate(_key(), spec)
+        assert duplicate.value.status_code == 409
+        resumed = await controller.mutate(_key(), Action(action="resume"), rid)
+        assert resumed["status"] == "running"
+        await controller.mutate(_key(), Action(action="pause"), rid)
+        stopped = await controller.mutate(_key(), Action(action="stop"), rid)
+        assert stopped["status"] == "stopping"
+    finally:
+        await controller.shutdown()
+    final = await controller.state(rid)
+    assert final["status"] == "stopped"
+    audit = final["consistency"]
+    assert audit["live_processes"] == 0 and not audit["cleanup_errors"]
+    assert audit["released"]["active_leases"] == audit["released"]["active_requests"] == 0
+    assert final["sample"]["waiting"] == final["sample"]["inflight"] == 0
+    assert audit["unique_requests"] <= before < audit["planned"]
+    assert audit["cleared"] and audit["abandoned"] >= 2
+    dropped = [e["detail"] for e in exp.events if e["kind"] == "abandoned"]
+    assert len(dropped) == 1
+    assert dropped[0]["count"] == len(set(dropped[0]["request_ids"])) == audit["abandoned"]
+    assert Archive(tmp_path).load(rid) == final
+
+
+async def test_completed_run_ledger_reentry_and_reopen(tmp_path: Path) -> None:
+    controller = Controller(tmp_path)
+    spec = Config(
+        nodes=1,
+        count=3,
+        rate=10,
+        concurrency=2,
+        input_tokens=4,
+        output_tokens=2,
+        profile="fast",
+        timeout_ms=10000,
+    )
+    key = _key()
+    try:
+        initial = await controller.mutate(key, spec)
+        rid = initial["run_id"]
+        assert controller.runner
+        await asyncio.wait_for(asyncio.shield(controller.runner), 30)
+        final = await controller.mutate(key, spec)
+        assert final["status"] == "completed", final.get("error")
+        assert final["run_id"] == rid and not controller.busy()
+        assert final["metrics"]["ok"] == 3
+        audit = final["consistency"]
+        assert audit["ok"] and audit["unique_requests"] == audit["planned"] == 3
+        assert audit["final"]["active_leases"] == 1
+        released = audit["released"]
+        assert released["usage_rows"] == 3
+        assert (
+            released["active_leases"] == released["active_requests"] == audit["live_processes"] == 0
+        )
+    finally:
+        await controller.shutdown()
+    reopened = Controller(tmp_path)
+    assert await reopened.state(rid) == final
+    rows = reopened.archive.events(rid)
+    assert len(rows) == final["watermark"]
+    done = [e["detail"] for e in rows if e["kind"] == "request"]
+    assert len({r["trace_id"] for r in done if r["trace_id"]}) == 3
+    assert [e["detail"] for e in rows if e["kind"] == "consistency"] == [audit]
+
+
+async def test_event_budget_exhaustion_cannot_bypass_teardown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    store = Archive(tmp_path)
+    run = Experiment(Config(count=1), store)
+    store.create(run.state(), run.items)
+    close = Fleet.close
+    closed = []
+
+    async def exhaust(exp: Experiment) -> None:
+        for i in range(2):
+            exp.emit("sample", dict(index=i))
+
+    async def observe_cleanup(fleet: Fleet) -> dict[str, object]:
+        audit = await close(fleet)
+        closed.append(audit)
+        return audit
+
+    monkeypatch.setattr(experiment, "MAX_EVENTS", 1)
+    monkeypatch.setattr(Experiment, "_drive", exhaust)
+    monkeypatch.setattr(Fleet, "close", observe_cleanup)
+    await run.execute()
+    assert len(closed) == 1 and closed[0]["live_processes"] == 0
+    saved = store.load(run.run_id)
+    assert saved["status"] == "failed" and saved["error"]
+    assert saved["watermark"] == len(store.events(run.run_id)) == 1
