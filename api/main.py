@@ -12,6 +12,7 @@ from redis.exceptions import RedisError
 
 from api.errors import REQUEST_ID_HEADER, register_exception_handlers
 from api.middleware import RequestBodyLimitMiddleware
+from api.observatory_live import install_observatory
 from api.openapi import install_openapi_contract
 from api.routes import (
     admin,
@@ -51,6 +52,7 @@ from core.metrics import API_REQUEST_DURATION, API_REQUESTS
 from core.project_identity import PROJECT_VERSION
 from core.redis import RedisQueue
 from core.runtime_profiles import RuntimeProfileCatalog
+from scheduler.evidence import DecisionRecorder
 from scheduler.global_scheduler import GlobalScheduler
 from worker.kubernetes_serving_runtime import KubernetesServingRuntimeAdapter
 from worker.vllm_runtime import DockerVLLMRuntimeAdapter
@@ -62,6 +64,8 @@ def create_app(
     database: Database | None = None,
     queue: RedisQueue | None = None,
     start_control_plane: bool | None = None,
+    decision_recorder: DecisionRecorder | None = None,
+    enable_fake_serving: bool = True,
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings.log_level)
@@ -133,7 +137,7 @@ def create_app(
         ),
     ]
     fake_replica_runtime: FakeReplicaRuntimeController | None = None
-    if resolved_settings.app_env in {"development", "test"}:
+    if enable_fake_serving and resolved_settings.app_env in {"development", "test"}:
         fake_replica_runtime = FakeReplicaRuntimeController(
             resolved_database,
             app_env=resolved_settings.app_env,
@@ -242,6 +246,7 @@ def create_app(
     if resolved_settings.scheduler_mode == "global":
         global_scheduler = GlobalScheduler(
             resolved_database.session_factory,
+            decision_recorder=decision_recorder,
             scheduler_id=f"{resolved_settings.cluster_id}:{uuid.uuid4()}",
             lease_seconds=resolved_settings.task_lease_seconds,
             policy=resolved_settings.scheduling_policy,
@@ -302,6 +307,7 @@ def create_app(
         version=PROJECT_VERSION,
         lifespan=lifespan,
     )
+    app.state.observatory_recorder = decision_recorder
     app.state.settings = resolved_settings
     app.state.database = resolved_database
     app.state.queue = resolved_queue
@@ -360,6 +366,7 @@ def create_app(
     app.include_router(datasets.router)
     app.include_router(events.router)
     install_workbench(app)
+    install_observatory(app)
     install_openapi_contract(app)
     return app
 

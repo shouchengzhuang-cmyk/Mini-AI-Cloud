@@ -1,0 +1,358 @@
+"""Real SQLite transactions, scheduler and API. Only authentication is injected."""
+
+import uuid
+from collections.abc import AsyncIterator
+from datetime import UTC, datetime
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select, update
+
+from api.dependencies import get_principal
+from api.errors import register_exception_handlers
+from api.observatory_evidence import install_evidence
+from core.database import Database
+from core.enums import ProjectRole, TaskStatus
+from core.rbac import Principal, PrincipalKind
+from models import Base
+from models.identity import Project
+from models.scheduling import GPUDevice, PlacementAttempt, ResourceReservation
+from models.task import Task
+from models.worker import Worker
+from repositories.reservations import ReservationRepository
+from repositories.scheduling import task_snapshot
+from repositories.tasks import TaskRepository
+from repositories.workers import WorkerRepository
+from scheduler import evidence
+from scheduler.evidence import DecisionRecorder
+from scheduler.global_scheduler import GlobalScheduler
+
+PROJECT = uuid.UUID(int=1)
+OTHER = uuid.UUID(int=2)
+ROOT = "/api/v1/observatory"
+
+
+@pytest.fixture
+async def db() -> AsyncIterator[Database]:
+    database = Database("sqlite+aiosqlite:///:memory:")
+    async with database.engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    async with database.session() as session, session.begin():
+        for n, project in enumerate([PROJECT, OTHER]):
+            session.add(Project(id=project, name=f"Project {n}", slug=f"project-{n}"))
+    try:
+        yield database
+    finally:
+        await database.dispose()
+
+
+def _client(
+    db: Database,
+    recorder: DecisionRecorder | None,
+    project: uuid.UUID = PROJECT,
+    role: ProjectRole = ProjectRole.ADMIN,
+) -> AsyncClient:
+    app = FastAPI()
+    register_exception_handlers(app)
+    install_evidence(app)
+    app.state.database = db
+    app.state.observatory_recorder = recorder
+    principal = Principal(
+        kind=PrincipalKind.API_KEY,
+        project_id=project,
+        user_id=uuid.uuid4(),
+        api_key_id=uuid.uuid4(),
+        key_prefix="test",
+        role=role,
+    )
+    app.dependency_overrides[get_principal] = lambda: principal
+    return AsyncClient(transport=ASGITransport(app=app), base_url="https://testserver")
+
+
+async def _node(db: Database, name: str, cards: int = 1) -> None:
+    async with db.session() as session, session.begin():
+        worker = await WorkerRepository.register(
+            session,
+            worker_id=name,
+            hostname=name,
+            concurrency=4,
+            cpu_count=4,
+            memory_total_mb=4096,
+            docker_version="test",
+            labels={"local": "sensitive-label"},
+            gpu_count=cards,
+            gpu_model=None,
+            gpu_memory_mb=cards * 8192,
+        )
+        await session.flush()
+        await WorkerRepository.replace_gpu_inventory(
+            session,
+            worker_id=name,
+            worker_session_id=worker.worker_session_id,
+            devices=[
+                {
+                    "uuid": f"private-device-{name}-{n}",
+                    "index": n,
+                    "model": "test-model",
+                    "memory_total_mb": 8192,
+                    "memory_free_mb": 4096,
+                    "health": "healthy",
+                    "fake": True,
+                }
+                for n in range(cards)
+            ],
+        )
+
+
+async def _task(db: Database) -> uuid.UUID:
+    async with db.session() as session, session.begin():
+        task = await TaskRepository.create_queued(
+            session,
+            image="python:3.12-slim",
+            command=["echo", "job"],
+            environment={"A": "private-env"},
+            timeout_seconds=30,
+            max_retries=0,
+            cpu_limit=1.0,
+            memory_limit_mb=256,
+            labels={},
+            network_enabled=False,
+            gpu_count=1,
+            gpu_memory_mb=1024,
+            idempotency_key=None,
+            request_hash=None,
+            project_id=PROJECT,
+        )
+        return task.id
+
+
+def _scheduler(db: Database, recorder: DecisionRecorder | None) -> GlobalScheduler:
+    return GlobalScheduler(
+        db.session_factory,
+        scheduler_id="local-test",
+        lease_seconds=30,
+        policy="binpack",
+        aging_interval_seconds=60,
+        cpu_price_per_hour=0,
+        memory_price_per_gb_hour=0,
+        gpu_price_per_hour=0,
+        decision_recorder=recorder,
+    )
+
+
+@pytest.mark.parametrize("role", [ProjectRole.VIEWER, ProjectRole.MEMBER])
+async def test_dual_permission_required(db: Database, role: ProjectRole) -> None:
+    async with _client(db, None, role=role) as client:
+        for path in ["workers/a/devices", f"tasks/{uuid.uuid4()}/decisions"]:
+            result = await client.get(f"{ROOT}/{path}")
+            assert result.status_code == 403
+            assert result.json()["error"]["code"] == "PERMISSION_DENIED"
+
+
+async def test_actual_policy_ranking_and_evidence_isolation(db: Database) -> None:
+    recorder = DecisionRecorder()
+    task_id = await _task(db)
+    scheduler = _scheduler(db, recorder)
+    await _node(db, "cpu-only", cards=0)
+    assert not (await scheduler.run_once()).placed
+    await _node(db, "beta")
+    await _node(db, "alpha")
+    placed = await scheduler.run_once()
+    assert placed.placed and placed.worker_id == "alpha"
+    async with db.session() as session, session.begin():
+        await session.execute(update(PlacementAttempt).values(detail="private-detail"))
+        # The online inventory may change between scheduling and inspection.
+        await session.execute(
+            update(Worker).where(Worker.id == "beta").values(cpu_allocatable_millicores=9999)
+        )
+    history = f"{ROOT}/tasks/{task_id}/decisions"
+    inventory = f"{ROOT}/workers/alpha/devices"
+    async with _client(db, recorder) as client:
+        result = await client.get(history)
+        assert result.status_code == 200
+        assert result.headers["cache-control"] == "private, no-store"
+        assert not any(v in result.text for v in ["sensitive-label", "private-", "local-test"])
+        body = result.json()
+        assert body["task_id"] == str(task_id)
+        decision, rejected = body["items"]
+        assert rejected["outcome"] == "rejected"
+        assert rejected["snapshot"]["worker_count"] == 1
+        assert decision["outcome"] == "placed" and decision["snapshot_gap"] is None
+        snapshot = decision["snapshot"]
+        assert decision["timestamp_source"] == "assumed_host_local"
+        elapsed = datetime.fromisoformat(decision["created_at"]) - datetime.fromisoformat(
+            snapshot["captured_at"]
+        )
+        assert 0 <= elapsed.total_seconds() < 60
+        assert snapshot["request"]["gpu_count"] == 1
+        assert snapshot["request"]["cpu_millicores"] == 1000
+        first, second, third = snapshot["candidates"]
+        assert [first["rank"], second["rank"], third["rank"]] == [1, 2, None]
+        assert first["worker_id"] == decision["worker_id"] == "alpha"
+        assert first["score"] == second["score"] == [0, -1, -0.25, -0.0625]
+        assert second["worker_id"] == "beta" and second["cpu_available_millicores"] == 4000
+        assert third["reason"] == "insufficient_gpu_memory" and third["score"] is None
+        reservation = body["reservations"][0]
+        assert reservation["worker_id"] == "alpha" and reservation["released_at"] is None
+        assert reservation["allocation_authority"] == "control_plane_exact_device"
+        page = (await client.get(history, params={"limit": 1})).json()
+        assert page["truncated"] and page["items"] == [decision]
+        assert (await client.get(history, params={"limit": 101})).status_code == 422
+        inventory_result = await client.get(inventory)
+        assert "private-device" not in inventory_result.text
+        device = inventory_result.json()["items"][0]
+        assert device["fake"] and device["reserved"] and device["task_id"] == str(task_id)
+        empty = (await client.get(f"{ROOT}/workers/cpu-only/devices")).json()
+        assert empty["items"] == [] and not empty["truncated"]
+        assert empty["inventory_generation"] == 1
+        assert datetime.fromisoformat(empty["inventory_updated_at"])
+    async with _client(db, recorder, project=OTHER) as client:
+        assert (await client.get(history)).status_code == 404
+        foreign = await client.get(inventory)
+        assert str(task_id) not in foreign.text
+        redacted = foreign.json()["items"][0]
+        assert redacted["reserved"] and redacted["task_id"] is None
+    async with db.session() as session, session.begin():
+        task = await session.get(Task, task_id)
+        assert task is not None and task.execution_id is not None
+        assert await ReservationRepository.release_and_settle(
+            session,
+            task=task,
+            execution_id=task.execution_id,
+            final_status=TaskStatus.SUCCEEDED,
+            now=datetime.now(UTC),
+            release_reason=TaskStatus.SUCCEEDED.value,
+        )
+    async with _client(db, recorder) as client:
+        released = (await client.get(history)).json()
+        assert released["reservations"][0]["release_reason"] == "succeeded"
+        assert released["items"] == body["items"]
+        free = (await client.get(inventory)).json()["items"][0]
+        assert not free["reserved"] and free["task_id"] is None
+        # A historical binding must not duplicate the row or leak its former owner.
+        next_id = await _task(db)
+        assert (await scheduler.run_once()).worker_id == "alpha"
+        rebound = (await client.get(inventory)).json()["items"]
+        assert len(rebound) == 1 and rebound[0]["task_id"] == str(next_id)
+
+
+async def test_inventory_generation_missing_and_bounds(db: Database) -> None:
+    await _node(db, "a", cards=4)
+    async with db.session() as session, session.begin():
+        await session.execute(
+            update(GPUDevice).where(GPUDevice.device_index == 1).values(inventory_generation=0)
+        )
+        await session.execute(
+            update(GPUDevice).where(GPUDevice.device_index == 2).values(health="missing")
+        )
+    async with _client(db, None) as client:
+        path = f"{ROOT}/workers/a/devices"
+        page = (await client.get(path)).json()
+        assert [d["device_index"] for d in page["items"]] == [0, 3]
+        assert (await client.get(path, params={"limit": 1})).json()["truncated"]
+        assert (await client.get(path, params={"limit": 0})).status_code == 422
+        assert (await client.get(f"{ROOT}/workers/unknown/devices")).status_code == 404
+
+
+async def test_observation_is_optional_and_can_expire(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    clock = 0
+    monkeypatch.setattr(evidence, "time", SimpleNamespace(monotonic=lambda: clock))
+    recorder = DecisionRecorder(capacity=1, ttl_seconds=5)
+    task_id = await _task(db)
+    history = f"{ROOT}/tasks/{task_id}/decisions"
+    await _scheduler(db, None).run_once()
+    async with _client(db, None) as client:
+        item = (await client.get(history)).json()["items"][0]
+        assert item["snapshot"] is None and item["snapshot_gap"] == "observer_unavailable"
+    scheduler = _scheduler(db, recorder)
+    await scheduler.run_once()
+    await scheduler.run_once()
+    async with _client(db, DecisionRecorder()) as other_instance:
+        missing = (await other_instance.get(history)).json()["items"]
+        assert len(missing) == 3 and all(item["snapshot"] is None for item in missing)
+        assert all(item["snapshot_gap"] == "not_captured_or_expired" for item in missing)
+    async with _client(db, recorder) as client:
+        latest, evicted, absent = (await client.get(history)).json()["items"]
+        assert latest["snapshot"]["worker_count"] == 0
+        assert evicted["snapshot"] is absent["snapshot"] is None
+        clock = 5
+        expired = (await client.get(history)).json()["items"][0]
+        assert expired["snapshot"] is None
+        assert expired["snapshot_gap"] == "not_captured_or_expired"
+
+
+async def test_rollback_does_not_publish_snapshot(db: Database) -> None:
+    recorder = DecisionRecorder()
+    task_id = await _task(db)
+    async with db.session() as session:
+        task = await session.get(Task, task_id)
+        assert task is not None
+        recorder.observe(session, task_snapshot(task), [], [], {})
+        row = PlacementAttempt(
+            task_id=task_id,
+            scheduler_id="test",
+            policy="spread",
+            outcome="rejected",
+            reason="no_online_workers",
+            effective_priority=50,
+        )
+        session.add(row)
+        await session.flush()
+        row_id = row.id
+        assert recorder.get(PROJECT, task_id, row_id) is None
+        await session.rollback()
+        assert recorder.get(PROJECT, task_id, row_id) is None
+        assert await session.scalar(select(PlacementAttempt.id)) is None
+
+
+async def test_observer_failure_does_not_change_placement(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    recorder = DecisionRecorder()
+    await _node(db, "ready")
+    task_id = await _task(db)
+
+    def fail(*args: object) -> None:
+        raise RuntimeError("disabled sink")
+
+    monkeypatch.setattr(recorder, "_store", fail)
+    result = await _scheduler(db, recorder).run_once()
+    assert result.placed and result.task_id == task_id
+    async with _client(db, recorder) as client:
+        body = (await client.get(f"{ROOT}/tasks/{task_id}/decisions")).json()
+        assert body["items"][0]["snapshot"] is None
+        assert body["items"][0]["outcome"] == "placed"
+
+
+async def test_unknown_historical_reason_text_is_not_scattered_to_clients(db: Database) -> None:
+    await _node(db, "a")
+    task_id = await _task(db)
+    assert (await _scheduler(db, None).run_once()).placed
+    async with db.session() as session, session.begin():
+        await session.execute(update(PlacementAttempt).values(reason="unknown private field"))
+        await session.execute(update(ResourceReservation).values(release_reason="private text"))
+    async with _client(db, None) as client:
+        response = await client.get(f"{ROOT}/tasks/{task_id}/decisions")
+        assert response.status_code == 200 and "private" not in response.text
+        assert response.json()["items"][0]["reason"] == "redacted"
+        assert response.json()["reservations"][0]["release_reason"] == "redacted"
+
+
+async def test_candidate_budget_keeps_actual_winner(db: Database) -> None:
+    recorder = DecisionRecorder()
+    for n in range(evidence.MAX_WORKERS):
+        await _node(db, f"cpu-{n}", cards=0)
+    await _node(db, "winner")
+    task_id = await _task(db)
+    assert (await _scheduler(db, recorder).run_once()).worker_id == "winner"
+    async with _client(db, recorder) as client:
+        history = (await client.get(f"{ROOT}/tasks/{task_id}/decisions")).json()
+        snap = history["items"][0]["snapshot"]
+        assert snap["worker_count"] == evidence.MAX_WORKERS + 1 and snap["truncated"]
+        assert len(snap["candidates"]) == evidence.MAX_WORKERS
+        assert snap["candidates"][0]["worker_id"] == "winner"
+        assert snap["candidates"][0]["rank"] == 1
