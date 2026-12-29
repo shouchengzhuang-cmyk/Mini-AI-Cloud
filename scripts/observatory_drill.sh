@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Only ephemeral, isolated containers. No host ports, daemon socket mounts or image pulls.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+network="obs-$(cat /proc/sys/kernel/random/uuid)"
+docker network create --internal "$network" >/dev/null
+ids=()
+cleanup() {
+  for id in "${ids[@]}"; do docker rm -fv "$id" >/dev/null 2>&1 || true; done
+  docker network rm "$network" >/dev/null
+}
+trap cleanup EXIT
+launch() {
+  local alias="$1"
+  shift
+  ids+=("$(docker run -d --pull never --network "$network" --network-alias "$alias" "$@")")
+  test -n "${ids[-1]}"
+}
+launch drill-db -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=drill postgres:16-alpine
+launch drill-cache redis:7.4-alpine redis-server --appendonly yes --appendfsync always
+cache="${ids[-1]}"
+launch mini --workdir /tmp --entrypoint sleep "${MINI_DRILL_IMAGE:-mini-ai-cloud:local}" infinity
+app="${ids[-1]}"
+tar cf - --exclude='__pycache__' --exclude='*.pyc' api core models repositories scheduler worker scripts/__init__.py scripts/observatory_*drill.py |
+  docker exec -i "$app" tar xf -
+for _ in {1..100}; do
+  if docker exec "${ids[0]}" pg_isready -h 127.0.0.1 -U postgres -d drill >/dev/null; then break; fi
+  sleep 0.2
+done
+invoke() {
+  docker exec -e MINI_ISOLATED_DRILL=1 "$app" python -m scripts.observatory_evidence_drill "$@"
+}
+invoke publish
+docker restart "$cache" >/dev/null
+invoke verify

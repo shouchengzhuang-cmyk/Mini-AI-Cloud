@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, Event, get_ident
 from types import SimpleNamespace
 
 import pytest
@@ -32,6 +32,7 @@ from repositories.tasks import TaskRepository
 from repositories.workers import WorkerRepository
 from scheduler import evidence, evidence_store
 from scheduler.evidence import DecisionRecorder, DecisionSnapshot, RequestEvidence
+from scheduler.evidence_redis import RedisEvidence
 from scheduler.global_scheduler import GlobalScheduler
 
 PROJECT = uuid.UUID(int=1)
@@ -496,3 +497,70 @@ def test_shared_recorder_requires_opt_in_and_absolute_directory(
     assert create_app(decision_recorder=local).state.observatory_recorder is local
     monkeypatch.setenv("MINI_OBSERVATORY_EVIDENCE_DIR", "relative")
     assert create_app().state.observatory_recorder is None
+
+
+async def test_redis_failure_does_not_block_placement_or_api(
+    db: Database,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from redis import Redis
+
+    release = Event()
+    entered = Event()
+    io_threads: set[int] = set()
+
+    def unavailable(*args: object, **kwargs: object) -> None:
+        io_threads.add(get_ident())
+        entered.set()
+        release.wait(3)
+        raise ConnectionError("private-backend-error")
+
+    monkeypatch.setattr(Redis, "execute_command", unavailable)
+    rec = DecisionRecorder(redis_url="redis://unused.invalid/0", capacity=1)
+    try:
+        await _node(db, "ready")
+        task_id = await _task(db)
+        assert (await _scheduler(db, rec).run_once()).placed
+        assert await asyncio.to_thread(entered.wait, 1)
+        assert get_ident() not in io_threads
+        release.set()
+        async with _client(db, rec) as client:
+            result = await client.get(f"{ROOT}/tasks/{task_id}/decisions")
+            assert result.status_code == 200
+            assert result.json()["storage"] == "redis"
+            item = result.json()["items"][0]
+            assert item["outcome"] == "placed" and item["snapshot_gap"] == "observer_unavailable"
+            assert "private-backend-error" not in result.text
+    finally:
+        release.set()
+        await asyncio.to_thread(rec.close)
+    assert get_ident() not in io_threads
+    assert "private-backend-error" not in caplog.text
+
+
+async def test_redis_rollback_never_enqueues(db: Database, monkeypatch: pytest.MonkeyPatch) -> None:
+    keys = []
+    monkeypatch.setattr(RedisEvidence, "put", lambda *args: keys.append(args))
+    rec = DecisionRecorder(redis_url="redis://unused.invalid/0")
+    task_id = await _task(db)
+    async with db.session() as session:
+        task = await session.get(Task, task_id)
+        assert task is not None
+        rec.observe(session, task_snapshot(task), [], [], {})
+        session.add(
+            PlacementAttempt(
+                task_id=task_id,
+                scheduler_id="test",
+                policy="spread",
+                outcome="rejected",
+                effective_priority=50,
+            )
+        )
+        await session.flush()
+        assert not keys
+        await session.rollback()
+        assert not keys
+    await _scheduler(db, rec).run_once()
+    rec.close()
+    assert len(keys) == 1

@@ -10,6 +10,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from threading import Lock
+from typing import Literal
 
 from pydantic import TypeAdapter
 from sqlalchemy import event
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Session
 
 from models.scheduling import PlacementAttempt
+from scheduler.evidence_redis import RedisEvidence
 from scheduler.evidence_store import EvidenceStore
 from scheduler.policies import Placement, TaskSnapshot, WorkerSnapshot
 
@@ -119,10 +121,20 @@ class DecisionRecorder:
     """Bounded observation. Database rows remain the only authority for outcomes."""
 
     def __init__(
-        self, *, capacity: int = 256, ttl_seconds: int = 900, directory: Path | None = None
+        self,
+        *,
+        capacity: int = 256,
+        ttl_seconds: int = 900,
+        directory: Path | None = None,
+        redis_url: str | None = None,
     ) -> None:
         if not 1 <= capacity <= 1024 or not 1 <= ttl_seconds <= 3600:
             raise ValueError("invalid decision evidence retention limits")
+        if directory is not None and redis_url is not None:
+            raise ValueError("select only one shared evidence store")
+        self._redis = (
+            RedisEvidence(redis_url, capacity, ttl_seconds) if redis_url is not None else None
+        )
         self._capacity = capacity
         self._ttl = ttl_seconds
         self._disk = EvidenceStore(directory, capacity, ttl_seconds) if directory else None
@@ -136,7 +148,17 @@ class DecisionRecorder:
 
     @property
     def shared(self) -> bool:
-        return self._disk is not None
+        return self.storage != "process"
+
+    @property
+    def storage(self) -> Literal["redis", "host", "process"]:
+        if self._redis:
+            return "redis"
+        return "host" if self._disk else "process"
+
+    def close(self) -> None:
+        if self._redis:
+            self._redis.close()
 
     def get(
         self, project_id: uuid.UUID, task_id: uuid.UUID, attempt_id: uuid.UUID
@@ -146,13 +168,20 @@ class DecisionRecorder:
     def get_many(
         self, project_id: uuid.UUID, task_id: uuid.UUID, attempts: list[uuid.UUID]
     ) -> dict[uuid.UUID, DecisionSnapshot]:
+        return self.lookup(project_id, task_id, attempts) or {}
+
+    def lookup(
+        self, project_id: uuid.UUID, task_id: uuid.UUID, attempts: list[uuid.UUID]
+    ) -> dict[uuid.UUID, DecisionSnapshot] | None:
+        """None distinguishes a transport failure from an empty history."""
         if not attempts:
             return {}
-        if self._disk:
+        store = self._redis or self._disk
+        if store:
             keys = {_file_key((project_id, task_id, attempt)): attempt for attempt in attempts}
             result = {}
             try:
-                for key, payload in self._disk.read(set(keys)).items():
+                for key, payload in store.read(set(keys)).items():
                     try:
                         snapshot = _SNAPSHOT.validate_json(payload, strict=True)
                     except ValueError:
@@ -161,6 +190,7 @@ class DecisionRecorder:
                         result[keys[key]] = snapshot
             except Exception:
                 _LOG.warning("decision observer could not read shared evidence")
+                return None
             return result
         with self._lock:
             self._expire()
@@ -171,6 +201,13 @@ class DecisionRecorder:
             }
 
     def _store(self, key: _Key, snapshot: DecisionSnapshot) -> None:
+        if self._redis:
+            self._redis.put(
+                _file_key(key),
+                int(snapshot.captured_at.timestamp() * 1000),
+                _SNAPSHOT.dump_json(snapshot),
+            )
+            return
         if self._disk:
             self._disk.put(_file_key(key), _SNAPSHOT.dump_json(snapshot))
             return

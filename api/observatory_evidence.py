@@ -123,7 +123,7 @@ class ReservationEvidence(ResponseModel):
 
 
 class TaskDecisions(ResponseModel):
-    storage: Literal["disabled", "process", "host"]
+    storage: Literal["disabled", "process", "host", "redis"]
     task_id: uuid.UUID
     items: list[AttemptEvidence]
     reservations: list[ReservationEvidence]
@@ -248,16 +248,16 @@ async def task_decisions(
     items: list[AttemptEvidence] = []
     snapshots = (
         await asyncio.to_thread(
-            recorder.get_many, project, task_id, [row.id for row in attempts[:limit]]
+            recorder.lookup, project, task_id, [row.id for row in attempts[:limit]]
         )
         if recorder
-        else {}
+        else None
     )
     for row in attempts[:limit]:
-        snapshot = snapshots.get(row.id)
+        snapshot = snapshots.get(row.id) if snapshots is not None else None
         gap = None
         if snapshot is None:
-            gap = "not_captured_or_expired" if recorder else "observer_unavailable"
+            gap = "not_captured_or_expired" if snapshots is not None else "observer_unavailable"
         items.append(
             AttemptEvidence(
                 **row._mapping,
@@ -269,7 +269,7 @@ async def task_decisions(
             )
         )
     return TaskDecisions(
-        storage="disabled" if recorder is None else "host" if recorder.shared else "process",
+        storage=recorder.storage if recorder else "disabled",
         task_id=task_id,
         items=items,
         reservations=[ReservationEvidence.model_validate(r) for r in reservations[:limit]],
