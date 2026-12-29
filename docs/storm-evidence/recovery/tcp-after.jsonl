@@ -1,0 +1,5 @@
+{"python": "3.12.13", "source": "46e0363ceaea1c4396842cafab7a45e6d785e4e4612cc7e7a1fa763877eed050"}
+{"mode": "fin", "exceptions": [], "ms": 0, "timeout": false, "tasks": 0, "listener_closed": true, "stranded": 0, "pending": 0}
+{"mode": "rst", "exceptions": [], "ms": 0, "timeout": false, "tasks": 0, "listener_closed": true, "stranded": 0, "pending": 0}
+{"mode": "half-drain", "exceptions": [], "unread_reply": true, "ms": 0, "timeout": false, "tasks": 0, "listener_closed": true, "stranded": 0, "pending": 0}
+{"mode": "half-immediate", "exceptions": [], "unread_reply": true, "ms": 0, "timeout": false, "tasks": 0, "listener_closed": true, "stranded": 0, "pending": 0}

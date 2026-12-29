@@ -1,0 +1,51 @@
+{
+  "aiperf_version": "0.15.0",
+  "engine": "storm.sim",
+  "mode": "simulation",
+  "through_gateway": false,
+  "network": "private_loopback",
+  "stream": true,
+  "seed": 42,
+  "concurrency": 2,
+  "completed": 6,
+  "errors": 0,
+  "input_words_each": 16,
+  "output_tokens": 48,
+  "ttft_p50_ms": 66.2858435,
+  "itl_p50_ms": 17.93339542857143,
+  "requests_per_second": 9.881082684985543,
+  "dataset_sha256": "74fd83e16b8d5704fb12a55d9ff87d639169d8243ac011e46aff465df45f85ca",
+  "records_sha256": "8598925cd0a407977713ebfec6a215fc0c8c0604ed550eecab7a950c976005c6",
+  "samples": [
+    {
+      "session": 0,
+      "ttft_ms": 77.734231,
+      "itl_ms": 18.111425285714287
+    },
+    {
+      "session": 1,
+      "ttft_ms": 72.814275,
+      "itl_ms": 18.305503857142856
+    },
+    {
+      "session": 2,
+      "ttft_ms": 66.705275,
+      "itl_ms": 17.775917285714286
+    },
+    {
+      "session": 3,
+      "ttft_ms": 65.866412,
+      "itl_ms": 17.75591514285714
+    },
+    {
+      "session": 4,
+      "ttft_ms": 61.560792,
+      "itl_ms": 17.964944285714285
+    },
+    {
+      "session": 5,
+      "ttft_ms": 60.84435,
+      "itl_ms": 17.90184657142857
+    }
+  ]
+}

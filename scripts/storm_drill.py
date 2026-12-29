@@ -40,6 +40,15 @@ def verify(data: bytes, run_id: str) -> dict[str, Any]:
         if found != names - {"SHA256SUMS"}:
             raise RuntimeError("missing bundle checksum")
         report: dict[str, Any] = json.loads(z.read("evidence.json"))
+        plan = json.dumps(
+            report["load"],
+            allow_nan=False,
+            ensure_ascii=False,
+            sort_keys=True,
+            separators=(",", ":"),
+        ).encode()
+        if hashlib.sha256(plan).hexdigest() != report["run"]["load_hash"]:
+            raise RuntimeError("load digest differs from plan")
         events = report["events"]
         if (
             report["run"]["run_id"] != run_id
@@ -53,9 +62,86 @@ def verify(data: bytes, run_id: str) -> dict[str, Any]:
         ):
             raise RuntimeError("planned and observed request sets differ")
         total = sum(r["status"] == 200 and not r["error"] for r in timeline)
-        if total != report["run"]["metrics"]["ok"] or not total:
+        metrics = report["run"]["metrics"]
+        if (
+            metrics["total"] != len(timeline)
+            or metrics["errors"] != len(timeline) - total
+            or total != metrics["ok"]
+            or not total
+        ):
             raise RuntimeError("success count mismatch or no successful request")
         return report
+
+
+def verify_outcomes(report: dict[str, Any], spec: dict[str, Any]) -> None:
+    """Require a matching baseline, injection and recovery for every preset fault."""
+    if report["run"]["config"] != spec:
+        raise RuntimeError("experiment configuration changed")
+    stages: dict[str, dict[str, dict[str, Any]]] = {}
+    for event in report["events"]:
+        kind = event["kind"]
+        if kind not in ("baseline", "fault", "recovery"):
+            continue
+        group = stages.setdefault(event["detail"]["fault_id"], {})
+        if kind in group:
+            raise RuntimeError("duplicate fault stage")
+        group[kind] = event
+
+    plan = sorted(spec["faults"], key=lambda item: item["at_ms"])
+    if set(stages) != {f"fault-{n + 1}" for n in range(len(plan))}:
+        raise RuntimeError("fault IDs differ from plan")
+    for n, expected in enumerate(plan, 1):
+        group = stages[f"fault-{n}"]
+        if list(group) != ["baseline", "fault", "recovery"]:
+            raise RuntimeError("missing or out-of-order fault stages")
+        before = group["baseline"]["detail"]
+        fault = group["fault"]["detail"]
+        after = group["recovery"]["detail"]
+        if (
+            any(fault[k] != expected[k] for k in ("kind", "replica_id", "duration_ms"))
+            or group["fault"]["at_ms"] < expected["at_ms"]
+            or fault["replica_id"] not in fault["affected"]
+            or not before["audit"]["ok"]
+            or not after["verified"]
+            or not after["audit"]["ok"]
+            or any(
+                before[k] != fault[k] or after[k] != fault[k]
+                for k in ("kind", "worker_id", "replica_id", "affected")
+            )
+        ):
+            raise RuntimeError("fault target, schedule or audit differs from plan")
+
+    for event in report["events"]:
+        if event["kind"] != "request":
+            continue
+        row = event["detail"]
+        if row["status"] == 200 and not row["error"]:
+            continue
+        if spec["preset"] == "02" and row["status"] == 429 and row["error"] == "queue_full":
+            continue
+        # Only predeclared, matching fault windows explain the following
+        # outcomes. Correlation is not proof of causation.
+        for group in stages.values():
+            fault = group["fault"]["detail"]
+            if (
+                row["replica_id"] not in fault["affected"]
+                or row["worker_id"] != fault["worker_id"]
+                or event["at_ms"] < group["fault"]["at_ms"]
+                or row["client_started_ms"] > group["recovery"]["at_ms"]
+            ):
+                continue
+            if (
+                fault["kind"] in ("node", "crash", "disconnect")
+                and row["status"] in (502, 503)
+                and row["error"] == "UPSTREAM_DISCONNECTED"
+            ) or (
+                fault["kind"] in ("heartbeat", "lease")
+                and row["status"] == 503
+                and row["error"] == "execution_revoked"
+            ):
+                break
+        else:
+            raise RuntimeError(f"unexpected request outcome: {row['request_id']}")
 
 
 def rss(tree: psutil.Process) -> int:
@@ -103,6 +189,8 @@ def exercise(
                     raise RuntimeError(f"{rid} {current['status']}: {current.get('error')}")
                 blob = c.get(url + "/export?format=zip").raise_for_status().content
                 report = verify(blob, rid)
+                if report["run"]["metrics"] != current["metrics"]:
+                    raise RuntimeError("exported and live metrics differ")
                 duration = round(time.monotonic() - started, 3)
                 metrics = current["metrics"]
                 summary = {
@@ -122,27 +210,7 @@ def exercise(
                     "events": len(report["events"]),
                     "zip_sha256": hashlib.sha256(blob).hexdigest(),
                 }
-                faults = {
-                    e["detail"]["fault_id"]: e["detail"]
-                    for e in report["events"]
-                    if e["kind"] == "fault"
-                }
-                if (
-                    len(summary["recovery"]) != len(faults)
-                    or len(faults) != len(spec["faults"])
-                    or set(faults)
-                    != {
-                        obj["fault_id"]
-                        for obj in summary["recovery"]
-                        if obj["verified"]
-                        and obj["audit"]["ok"]
-                        and all(
-                            faults[obj["fault_id"]][f] == obj[f]
-                            for f in ("replica_id", "worker_id", "affected", "kind")
-                        )
-                    }
-                ):
-                    raise RuntimeError("missing or unverified fault recovery")
+                verify_outcomes(report, spec)
                 if name == "07":
                     if baseline:
                         compare = (
@@ -272,10 +340,11 @@ def main() -> None:
                 latest = c.get("/api/storm/runs/" + rid).raise_for_status().json()
                 if latest["metrics"] != row["metrics"] or latest["watermark"] != row["events"]:
                     raise RuntimeError("state changed after restart")
-                verify(
+                report = verify(
                     c.get(f"/api/storm/runs/{rid}/export?format=zip").raise_for_status().content,
                     rid,
                 )
+                verify_outcomes(report, latest["config"])
     print(f"{len(retained)} of {len(results)} checksummed runs verified after restart")
 
 

@@ -1,0 +1,1360 @@
+[
+  {
+    "preset": "01",
+    "policy": "spread",
+    "run_id": "c2b182e7a8644aecb270ae41ecc86c7f",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 7969.0,
+    "wall_s": 10.25,
+    "peak_tree_rss_mib": 235.5,
+    "idle_tree_rss_mib": 126.4,
+    "metrics": {
+      "total": 32,
+      "ok": 32,
+      "errors": 0,
+      "timeouts": 0,
+      "rps": 4.015560296147572,
+      "tokens_s": 37.01844648011043,
+      "goodput": 4.015560296147572,
+      "sla_rate": 1.0,
+      "error_rate": 0.0,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 78.0,
+        "p95": 107.94999999999997,
+        "p99": 125.0,
+        "n": 32
+      },
+      "tpot_ms": {
+        "p50": 15.5,
+        "p95": 18.8,
+        "p99": 19.29,
+        "n": 31
+      },
+      "itl_ms": {
+        "p50": 15.0,
+        "p95": 16.0,
+        "p99": 31.0,
+        "n": 263
+      },
+      "e2e_ms": {
+        "p50": 180.0,
+        "p95": 366.2,
+        "p99": 385.35,
+        "n": 32
+      },
+      "queue_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 11.04000000000002,
+        "n": 32
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "6dfb5d613398099f471222cf34cfe009b2a5dcc3497c66b1c042ec88bd881f68",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 2,
+        "expired_leases": 0,
+        "running": 2,
+        "consistent": 2,
+        "online_workers": 2,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 32,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 32,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 0,
+      "recovered": 0,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 32,
+      "planned": 32
+    },
+    "recovery": [],
+    "events": 162,
+    "zip_sha256": "a02baf2a555526dd1abca521177e36ac84c7ada5263ec44f790423ef3f5e1044"
+  },
+  {
+    "preset": "02",
+    "policy": "spread",
+    "run_id": "3abc951df285489b821e30e27baba2a0",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 7531.0,
+    "wall_s": 9.032,
+    "peak_tree_rss_mib": 241.3,
+    "idle_tree_rss_mib": 132.5,
+    "metrics": {
+      "total": 80,
+      "ok": 59,
+      "errors": 21,
+      "timeouts": 0,
+      "rps": 7.834284955517196,
+      "tokens_s": 73.03146992431284,
+      "goodput": 7.56871597397424,
+      "sla_rate": 0.7125,
+      "error_rate": 0.2625,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 156.0,
+        "p95": 501.5999999999999,
+        "p99": 617.4800000000001,
+        "n": 59
+      },
+      "tpot_ms": {
+        "p50": 15.0,
+        "p95": 18.333333333333332,
+        "p99": 20.915000000000013,
+        "n": 56
+      },
+      "itl_ms": {
+        "p50": 15.0,
+        "p95": 16.0,
+        "p99": 31.0,
+        "n": 491
+      },
+      "e2e_ms": {
+        "p50": 344.0,
+        "p95": 691.7999999999997,
+        "p99": 826.0200000000001,
+        "n": 59
+      },
+      "queue_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "n": 80
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "b3cd0b15d979018868fa842d9fe24242da534ad4f6094a9520f6a1ce4d733e8f",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 2,
+        "expired_leases": 0,
+        "running": 2,
+        "consistent": 2,
+        "online_workers": 2,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 59,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 59,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 0,
+      "recovered": 0,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 80,
+      "planned": 80
+    },
+    "recovery": [],
+    "events": 332,
+    "zip_sha256": "bbeb95ca3ab913cdf95ca67e6b4011598c185d6f7835f250e021496a739e6fff"
+  },
+  {
+    "preset": "03",
+    "policy": "spread",
+    "run_id": "d521cdc9508e4496bea64cce93364083",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 9188.0,
+    "wall_s": 10.797,
+    "peak_tree_rss_mib": 245.2,
+    "idle_tree_rss_mib": 133.8,
+    "metrics": {
+      "total": 48,
+      "ok": 48,
+      "errors": 0,
+      "timeouts": 0,
+      "rps": 5.22420548541576,
+      "tokens_s": 131.91118850674792,
+      "goodput": 4.788855028297779,
+      "sla_rate": 0.9166666666666666,
+      "error_rate": 0.0,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 78.0,
+        "p95": 125.0,
+        "p99": 181.38000000000005,
+        "n": 48
+      },
+      "tpot_ms": {
+        "p50": 8.655844155844157,
+        "p95": 17.625,
+        "p99": 19.82666666666666,
+        "n": 46
+      },
+      "itl_ms": {
+        "p50": 15.0,
+        "p95": 16.0,
+        "p99": 31.0,
+        "n": 1164
+      },
+      "e2e_ms": {
+        "p50": 328.0,
+        "p95": 889.0999999999999,
+        "p99": 1564.8600000000001,
+        "n": 48
+      },
+      "queue_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "n": 48
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "3752286e99afe0be0abaaa603f49c188351f95e562af44c67464ba265b50e6c6",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 2,
+        "expired_leases": 0,
+        "running": 2,
+        "consistent": 2,
+        "online_workers": 2,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 48,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 48,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 0,
+      "recovered": 0,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 48,
+      "planned": 48
+    },
+    "recovery": [],
+    "events": 228,
+    "zip_sha256": "b91c3f6a8811443105788145646c4fc3252c35a8cb8af14046c94d0b3270a444"
+  },
+  {
+    "preset": "04",
+    "policy": "spread",
+    "run_id": "c36f028329f14bf3aa6c6b2ea0b0472c",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 8000.0,
+    "wall_s": 9.594,
+    "peak_tree_rss_mib": 246.7,
+    "idle_tree_rss_mib": 138.4,
+    "metrics": {
+      "total": 32,
+      "ok": 31,
+      "errors": 1,
+      "timeouts": 0,
+      "rps": 3.875,
+      "tokens_s": 33.0,
+      "goodput": 3.875,
+      "sla_rate": 0.96875,
+      "error_rate": 0.03125,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 78.0,
+        "p95": 109.0,
+        "p99": 153.09999999999997,
+        "n": 31
+      },
+      "tpot_ms": {
+        "p50": 10.033333333333333,
+        "p95": 18.405,
+        "p99": 19.239,
+        "n": 30
+      },
+      "itl_ms": {
+        "p50": 15.0,
+        "p95": 16.0,
+        "p99": 31.680000000000007,
+        "n": 233
+      },
+      "e2e_ms": {
+        "p50": 187.0,
+        "p95": 328.0,
+        "p99": 396.7,
+        "n": 31
+      },
+      "queue_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "n": 32
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "6dfb5d613398099f471222cf34cfe009b2a5dcc3497c66b1c042ec88bd881f68",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 2,
+        "expired_leases": 0,
+        "running": 2,
+        "consistent": 2,
+        "online_workers": 2,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 32,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 32,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 1,
+      "recovered": 1,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 32,
+      "planned": 32
+    },
+    "recovery": [
+      {
+        "affected": [
+          "r1"
+        ],
+        "audit": {
+          "active_leases": 2,
+          "active_requests": 0,
+          "consistent": 2,
+          "expired_leases": 0,
+          "isolated": 0,
+          "lost": 0,
+          "ok": true,
+          "online_workers": 2,
+          "running": 2,
+          "usage_rows": 20
+        },
+        "confirmed": [
+          "fault-1"
+        ],
+        "fault_id": "fault-1",
+        "impact_ms": 3250.0,
+        "kind": "node",
+        "recovery_ms": 625.0,
+        "replica_id": "r1",
+        "verified": true,
+        "worker_id": "w1"
+      }
+    ],
+    "events": 170,
+    "zip_sha256": "127e0b009a8ca10e5032660e62dc17d92a8c1ba3fe75b44763bc60718fcdc40f"
+  },
+  {
+    "preset": "05",
+    "policy": "spread",
+    "run_id": "0a17e88d57e342f78637e6e007392ef6",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 7953.0,
+    "wall_s": 9.578,
+    "peak_tree_rss_mib": 248.3,
+    "idle_tree_rss_mib": 136.1,
+    "metrics": {
+      "total": 32,
+      "ok": 31,
+      "errors": 1,
+      "timeouts": 0,
+      "rps": 3.897900163460329,
+      "tokens_s": 36.84144348044763,
+      "goodput": 3.897900163460329,
+      "sla_rate": 0.96875,
+      "error_rate": 0.03125,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 94.0,
+        "p95": 304.5,
+        "p99": 437.1999999999999,
+        "n": 31
+      },
+      "tpot_ms": {
+        "p50": 9.0,
+        "p95": 17.971666666666668,
+        "p99": 18.616333333333333,
+        "n": 30
+      },
+      "itl_ms": {
+        "p50": 15.0,
+        "p95": 16.0,
+        "p99": 31.389999999999986,
+        "n": 262
+      },
+      "e2e_ms": {
+        "p50": 203.0,
+        "p95": 484.0,
+        "p99": 573.2,
+        "n": 31
+      },
+      "queue_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "n": 32
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "6dfb5d613398099f471222cf34cfe009b2a5dcc3497c66b1c042ec88bd881f68",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 2,
+        "expired_leases": 0,
+        "running": 2,
+        "consistent": 2,
+        "online_workers": 2,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 32,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 32,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 2,
+      "recovered": 2,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 32,
+      "planned": 32
+    },
+    "recovery": [
+      {
+        "affected": [
+          "r1"
+        ],
+        "audit": {
+          "active_leases": 2,
+          "active_requests": 0,
+          "consistent": 2,
+          "expired_leases": 0,
+          "isolated": 0,
+          "lost": 0,
+          "ok": true,
+          "online_workers": 2,
+          "running": 2,
+          "usage_rows": 15
+        },
+        "confirmed": [
+          "fault-1"
+        ],
+        "fault_id": "fault-1",
+        "impact_ms": 2359.0,
+        "kind": "latency",
+        "recovery_ms": 109.0,
+        "replica_id": "r1",
+        "verified": true,
+        "worker_id": "w1"
+      },
+      {
+        "affected": [
+          "r1"
+        ],
+        "audit": {
+          "active_leases": 2,
+          "active_requests": 0,
+          "consistent": 2,
+          "expired_leases": 0,
+          "isolated": 0,
+          "lost": 0,
+          "ok": true,
+          "online_workers": 2,
+          "running": 2,
+          "usage_rows": 23
+        },
+        "confirmed": [
+          "fault-2"
+        ],
+        "fault_id": "fault-2",
+        "impact_ms": 1844.0,
+        "kind": "disconnect",
+        "recovery_ms": 109.0,
+        "replica_id": "r1",
+        "verified": true,
+        "worker_id": "w1"
+      }
+    ],
+    "events": 167,
+    "zip_sha256": "9eefb0a12707d5ff88ced6e8a16936cfa1677e11c9529b552c12d15ca8a6d996"
+  },
+  {
+    "preset": "06",
+    "policy": "spread",
+    "run_id": "fe18a73d0b5744738beb7c4f58452006",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 5796.0,
+    "wall_s": 7.438,
+    "peak_tree_rss_mib": 248.8,
+    "idle_tree_rss_mib": 139.0,
+    "metrics": {
+      "total": 64,
+      "ok": 64,
+      "errors": 0,
+      "timeouts": 0,
+      "rps": 11.042097998619738,
+      "tokens_s": 103.00207039337474,
+      "goodput": 9.489302967563837,
+      "sla_rate": 0.859375,
+      "error_rate": 0.0,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 94.0,
+        "p95": 125.0,
+        "p99": 141.0,
+        "n": 64
+      },
+      "tpot_ms": {
+        "p50": 15.5,
+        "p95": 19.5,
+        "p99": 26.49999999999999,
+        "n": 61
+      },
+      "itl_ms": {
+        "p50": 15.0,
+        "p95": 16.0,
+        "p99": 31.0,
+        "n": 533
+      },
+      "e2e_ms": {
+        "p50": 297.0,
+        "p95": 1106.75,
+        "p99": 1339.47,
+        "n": 64
+      },
+      "queue_ms": {
+        "p50": 78.0,
+        "p95": 876.8999999999994,
+        "p99": 1177.55,
+        "n": 64
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "9ff6f9778fb432c73a6b9fca4b4e0225aea055cfc1d27eacdbb0a7e618b4ce46",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 2,
+        "expired_leases": 0,
+        "running": 2,
+        "consistent": 2,
+        "online_workers": 2,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 64,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 64,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 0,
+      "recovered": 0,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 64,
+      "planned": 64
+    },
+    "recovery": [],
+    "events": 285,
+    "zip_sha256": "c5a6d6d2e904039e841176e47ef7e7eb6e1e4c71d03c7481a4167f07ae7c2fbc"
+  },
+  {
+    "preset": "07",
+    "policy": "pack",
+    "run_id": "edea286cf8e047fa8dc64a300648333f",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 7500.0,
+    "wall_s": 9.296,
+    "peak_tree_rss_mib": 249.5,
+    "idle_tree_rss_mib": 140.4,
+    "metrics": {
+      "total": 42,
+      "ok": 42,
+      "errors": 0,
+      "timeouts": 0,
+      "rps": 5.6,
+      "tokens_s": 51.2,
+      "goodput": 5.6,
+      "sla_rate": 1.0,
+      "error_rate": 0.0,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 79.0,
+        "p95": 110.0,
+        "p99": 149.84999999999994,
+        "n": 42
+      },
+      "tpot_ms": {
+        "p50": 15.0,
+        "p95": 17.508333333333333,
+        "p99": 20.919999999999998,
+        "n": 40
+      },
+      "itl_ms": {
+        "p50": 15.0,
+        "p95": 16.0,
+        "p99": 31.0,
+        "n": 342
+      },
+      "e2e_ms": {
+        "p50": 203.0,
+        "p95": 437.19999999999993,
+        "p99": 496.1399999999998,
+        "n": 42
+      },
+      "queue_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "n": 42
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "b987f5571c4fde4d9c72e952aa84e4615bfd71af218cc9071e1ca8c5871bb52c",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 2,
+        "expired_leases": 0,
+        "running": 2,
+        "consistent": 2,
+        "online_workers": 2,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 42,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 42,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 0,
+      "recovered": 0,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 42,
+      "planned": 42
+    },
+    "recovery": [],
+    "events": 201,
+    "zip_sha256": "dcd516b6f6f8147f85d6fb1a0075192837e1afe75ba821b676b28760311049d5"
+  },
+  {
+    "preset": "07",
+    "policy": "spread",
+    "run_id": "841d5ff9de634299ac0c10b7952cfa98",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 7844.0,
+    "wall_s": 9.985,
+    "peak_tree_rss_mib": 250.7,
+    "idle_tree_rss_mib": 142.1,
+    "metrics": {
+      "total": 42,
+      "ok": 42,
+      "errors": 0,
+      "timeouts": 0,
+      "rps": 5.354411014788373,
+      "tokens_s": 47.04232534421214,
+      "goodput": 1.7848036715961244,
+      "sla_rate": 0.3333333333333333,
+      "error_rate": 0.0,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 359.0,
+        "p95": 625.0,
+        "p99": 677.1699999999997,
+        "n": 42
+      },
+      "tpot_ms": {
+        "p50": 11.55,
+        "p95": 18.834999999999997,
+        "p99": 19.683,
+        "n": 40
+      },
+      "itl_ms": {
+        "p50": 15.0,
+        "p95": 31.0,
+        "p99": 47.0,
+        "n": 327
+      },
+      "e2e_ms": {
+        "p50": 968.5,
+        "p95": 1295.3999999999999,
+        "p99": 1393.29,
+        "n": 42
+      },
+      "queue_ms": {
+        "p50": 0.0,
+        "p95": 434.6499999999998,
+        "p99": 471.2899999999999,
+        "n": 42
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "b987f5571c4fde4d9c72e952aa84e4615bfd71af218cc9071e1ca8c5871bb52c",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 2,
+        "expired_leases": 0,
+        "running": 2,
+        "consistent": 2,
+        "online_workers": 2,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 42,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 42,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 0,
+      "recovered": 0,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 42,
+      "planned": 42
+    },
+    "recovery": [],
+    "events": 200,
+    "zip_sha256": "8344f3a09885c3bd211c8fa9596321f80e1593c69db64c5d87bc93fdccc5f83f",
+    "delta": {
+      "e2e_ms.p50": 765.5,
+      "e2e_ms.p95": 858.1999999999999,
+      "e2e_ms.p99": 897.1500000000001,
+      "error_rate": 0.0,
+      "errors": 0,
+      "goodput": -3.815196328403875,
+      "itl_ms.p50": 0.0,
+      "itl_ms.p95": 15.0,
+      "itl_ms.p99": 16.0,
+      "ok": 0,
+      "queue_ms.p50": 0.0,
+      "queue_ms.p95": 434.6499999999998,
+      "queue_ms.p99": 471.2899999999999,
+      "rps": -0.24558898521162664,
+      "sla_rate": -0.6666666666666667,
+      "timeout_rate": 0.0,
+      "timeouts": 0,
+      "tokens_s": -4.157674655787865,
+      "total": 0,
+      "tpot_ms.p50": -3.4499999999999993,
+      "tpot_ms.p95": 1.3266666666666644,
+      "tpot_ms.p99": -1.2369999999999983,
+      "ttft_ms.p50": 280.0,
+      "ttft_ms.p95": 515.0,
+      "ttft_ms.p99": 527.3199999999998
+    }
+  },
+  {
+    "preset": "08",
+    "policy": "spread",
+    "run_id": "4514006d5af844ba9e0b5d2d642eb30a",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 7204.0,
+    "wall_s": 9.953,
+    "peak_tree_rss_mib": 252.0,
+    "idle_tree_rss_mib": 139.5,
+    "metrics": {
+      "total": 24,
+      "ok": 24,
+      "errors": 0,
+      "timeouts": 0,
+      "rps": 3.331482509716824,
+      "tokens_s": 24.569683509161578,
+      "goodput": 3.331482509716824,
+      "sla_rate": 1.0,
+      "error_rate": 0.0,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 85.5,
+        "p95": 122.59999999999997,
+        "p99": 136.54999999999998,
+        "n": 24
+      },
+      "tpot_ms": {
+        "p50": 9.4,
+        "p95": 18.8,
+        "p99": 22.560000000000002,
+        "n": 21
+      },
+      "itl_ms": {
+        "p50": 15.0,
+        "p95": 16.0,
+        "p99": 31.47999999999999,
+        "n": 153
+      },
+      "e2e_ms": {
+        "p50": 157.0,
+        "p95": 350.54999999999984,
+        "p99": 431.60999999999996,
+        "n": 24
+      },
+      "queue_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "n": 24
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "1ef2652048607d3c7a77f56a814c579e5228c6c0c932145609628c38d5b552d6",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 2,
+        "expired_leases": 0,
+        "running": 2,
+        "consistent": 2,
+        "online_workers": 2,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 24,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 0,
+        "active_requests": 0,
+        "usage_rows": 24,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 0,
+      "recovered": 0,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 24,
+      "planned": 24
+    },
+    "recovery": [],
+    "events": 128,
+    "zip_sha256": "675a49db215eedf91f4864b82740df8a348f26cb60e4461f1a2e710a5c539706"
+  },
+  {
+    "preset": "09",
+    "policy": "spread",
+    "run_id": "5dfccdc9c1224d4c8be494698c6ef261",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 11453.0,
+    "wall_s": 13.469,
+    "peak_tree_rss_mib": 298.1,
+    "idle_tree_rss_mib": 140.7,
+    "metrics": {
+      "total": 56,
+      "ok": 56,
+      "errors": 0,
+      "timeouts": 0,
+      "rps": 4.889548589889112,
+      "tokens_s": 41.99772985244041,
+      "goodput": 4.889548589889112,
+      "sla_rate": 1.0,
+      "error_rate": 0.0,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 94.0,
+        "p95": 234.0,
+        "p99": 257.20000000000005,
+        "n": 56
+      },
+      "tpot_ms": {
+        "p50": 15.666666666666666,
+        "p95": 19.08,
+        "p99": 20.219999999999995,
+        "n": 53
+      },
+      "itl_ms": {
+        "p50": 16.0,
+        "p95": 31.0,
+        "p99": 46.75999999999999,
+        "n": 425
+      },
+      "e2e_ms": {
+        "p50": 203.0,
+        "p95": 472.0,
+        "p99": 538.2,
+        "n": 56
+      },
+      "queue_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 0.0,
+        "n": 56
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "392d3e59db5b62ed498313b6d93c204340d3e2225cdbbfc51f1b650ea1a0c900",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 3,
+        "expired_leases": 0,
+        "running": 3,
+        "consistent": 3,
+        "online_workers": 3,
+        "lost": 1,
+        "active_requests": 0,
+        "usage_rows": 56,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 1,
+        "active_requests": 0,
+        "usage_rows": 56,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 3,
+      "recovered": 3,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 56,
+      "planned": 56
+    },
+    "recovery": [
+      {
+        "affected": [
+          "r2"
+        ],
+        "audit": {
+          "active_leases": 3,
+          "active_requests": 2,
+          "consistent": 3,
+          "expired_leases": 0,
+          "isolated": 0,
+          "lost": 0,
+          "ok": true,
+          "online_workers": 3,
+          "running": 3,
+          "usage_rows": 23
+        },
+        "confirmed": [
+          "fault-2"
+        ],
+        "fault_id": "fault-2",
+        "impact_ms": 2297.0,
+        "kind": "crash",
+        "recovery_ms": 610.0,
+        "replica_id": "r2",
+        "verified": true,
+        "worker_id": "w2"
+      },
+      {
+        "affected": [
+          "r1"
+        ],
+        "audit": {
+          "active_leases": 3,
+          "active_requests": 1,
+          "consistent": 3,
+          "expired_leases": 0,
+          "isolated": 0,
+          "lost": 0,
+          "ok": true,
+          "online_workers": 3,
+          "running": 3,
+          "usage_rows": 23
+        },
+        "confirmed": [
+          "fault-1"
+        ],
+        "fault_id": "fault-1",
+        "impact_ms": 3609.0,
+        "kind": "jitter",
+        "recovery_ms": 578.0,
+        "replica_id": "r1",
+        "verified": true,
+        "worker_id": "w1"
+      },
+      {
+        "affected": [
+          "r3"
+        ],
+        "audit": {
+          "active_leases": 3,
+          "active_requests": 1,
+          "consistent": 3,
+          "expired_leases": 0,
+          "isolated": 0,
+          "lost": 1,
+          "ok": true,
+          "online_workers": 3,
+          "running": 3,
+          "usage_rows": 40
+        },
+        "confirmed": [
+          "fault-3"
+        ],
+        "fault_id": "fault-3",
+        "impact_ms": 2453.0,
+        "kind": "lease",
+        "recovery_ms": 250.0,
+        "replica_id": "r3",
+        "verified": true,
+        "worker_id": "w3"
+      }
+    ],
+    "events": 288,
+    "zip_sha256": "240fb36ecaf8c5b438c4ad9f467f7849ca80b12f515450eb68df5fdc7fab8548"
+  },
+  {
+    "preset": "10",
+    "policy": "spread",
+    "run_id": "077f5cd61ac24e069bc5c288ea88d22f",
+    "engine": "llm-d",
+    "network": "toxiproxy",
+    "elapsed_ms": 13219.0,
+    "wall_s": 14.969,
+    "peak_tree_rss_mib": 254.7,
+    "idle_tree_rss_mib": 144.2,
+    "metrics": {
+      "total": 52,
+      "ok": 51,
+      "errors": 1,
+      "timeouts": 0,
+      "rps": 3.8580830622588698,
+      "tokens_s": 38.20258718511234,
+      "goodput": 3.8580830622588698,
+      "sla_rate": 0.9807692307692307,
+      "error_rate": 0.019230769230769232,
+      "timeout_rate": 0.0,
+      "ttft_ms": {
+        "p50": 78.0,
+        "p95": 125.0,
+        "p99": 211.0,
+        "n": 51
+      },
+      "tpot_ms": {
+        "p50": 15.5,
+        "p95": 18.166666666666668,
+        "p99": 19.163999999999998,
+        "n": 49
+      },
+      "itl_ms": {
+        "p50": 15.0,
+        "p95": 16.0,
+        "p99": 31.0,
+        "n": 454
+      },
+      "e2e_ms": {
+        "p50": 203.0,
+        "p95": 437.5,
+        "p99": 523.5,
+        "n": 51
+      },
+      "queue_ms": {
+        "p50": 0.0,
+        "p95": 0.0,
+        "p99": 7.840000000000032,
+        "n": 52
+      },
+      "engine_queue_ms": {
+        "p50": null,
+        "p95": null,
+        "p99": null,
+        "n": 0
+      }
+    },
+    "load_hash": "78cebb3142170cb948c887952cc4a6d22d481ede5767ecbc00ee15aa67520a4a",
+    "consistency": {
+      "final": {
+        "ok": true,
+        "active_leases": 2,
+        "expired_leases": 0,
+        "running": 2,
+        "consistent": 2,
+        "online_workers": 2,
+        "lost": 2,
+        "active_requests": 0,
+        "usage_rows": 52,
+        "isolated": 0
+      },
+      "released": {
+        "ok": true,
+        "active_leases": 0,
+        "expired_leases": 0,
+        "running": 0,
+        "consistent": 0,
+        "online_workers": 0,
+        "lost": 2,
+        "active_requests": 0,
+        "usage_rows": 52,
+        "isolated": 0
+      },
+      "cleanup_errors": [],
+      "telemetry_errors": 0,
+      "live_processes": 0,
+      "injected": 2,
+      "recovered": 2,
+      "ok": true,
+      "cleared": true,
+      "rejected_faults": 0,
+      "truncated": false,
+      "abandoned": 0,
+      "unique_requests": 52,
+      "planned": 52
+    },
+    "recovery": [
+      {
+        "affected": [
+          "r1"
+        ],
+        "audit": {
+          "active_leases": 2,
+          "active_requests": 1,
+          "consistent": 2,
+          "expired_leases": 0,
+          "isolated": 0,
+          "lost": 1,
+          "ok": true,
+          "online_workers": 2,
+          "running": 2,
+          "usage_rows": 17
+        },
+        "confirmed": [
+          "fault-1"
+        ],
+        "fault_id": "fault-1",
+        "impact_ms": 2828.0,
+        "kind": "heartbeat",
+        "recovery_ms": 328.0,
+        "replica_id": "r1",
+        "verified": true,
+        "worker_id": "w1"
+      },
+      {
+        "affected": [
+          "r2"
+        ],
+        "audit": {
+          "active_leases": 2,
+          "active_requests": 0,
+          "consistent": 2,
+          "expired_leases": 0,
+          "isolated": 0,
+          "lost": 2,
+          "ok": true,
+          "online_workers": 2,
+          "running": 2,
+          "usage_rows": 36
+        },
+        "confirmed": [
+          "fault-2"
+        ],
+        "fault_id": "fault-2",
+        "impact_ms": 2719.0,
+        "kind": "lease",
+        "recovery_ms": 172.0,
+        "replica_id": "r2",
+        "verified": true,
+        "worker_id": "w2"
+      }
+    ],
+    "events": 268,
+    "zip_sha256": "8651343d36aa0598182019da3ed64a477bfa31a10b1a0517566bf60aa710bdde"
+  }
+]
