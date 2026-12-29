@@ -23,6 +23,8 @@ python -m pytest -q tests/unit/test_storm_atlas.py
 
 ## 导入和重放
 
+下文给出 Python 函数的边界。通过实验台或 STORM API 提交时，CSV 另限 128 KiB，包含转义在内的整个 JSON 请求体不超过 256 KiB，倍速范围为 0.1–1000000。
+
 ```python
 from storm.atlas import load_jobs, replay, sanitized_csv
 

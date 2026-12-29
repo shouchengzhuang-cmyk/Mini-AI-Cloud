@@ -1,5 +1,13 @@
 # Mini AI Cloud
 
+## STORM 推理集群演练 · 开发分支
+
+通过本地虚拟副本、Mini 的服务放置与 Gateway，观察同一份负载在资源竞争、故障和恢复过程中的变化。支持流式和普通请求、按请求关联证据、双策略对照及 Alibaba PAI 作业样本回放。模型响应由模拟器生成。稳定版 v0.7.1 与 O6 设备运行时保持独立。
+
+[启动、演示与 API](docs/storm.md) · [架构图与上游选择](docs/storm-adr.md) · [实验结果](docs/storm-validation.md) · [依赖与许可](docs/storm-supply-chain.md) · [Observatory 演练台](https://github.com/shouchengzhuang-cmyk/Observatory/blob/storm/platform/docs/storm.md)
+
+## Convergence II 稳定版
+
 [Convergence II 联合交付与安全验收](docs/convergence-release.md) · [CPU 启动](docs/observatory-cpu.md)
 
 ![Observatory CPU 流式推理](https://raw.githubusercontent.com/shouchengzhuang-cmyk/Observatory/v0.3.1/docs/cpu-stream.png)

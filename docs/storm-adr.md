@@ -24,7 +24,7 @@ flowchart LR
   J --> Zip[JSON / CSV / 证据包]
 ```
 
-现有 Fake Accelerator 提供资源与生命周期语义。Fake CPU 资源不会算出模型输出。STORM 模拟首 token、逐 token 和排队代价，CPU 实机另走现有 llama.cpp 演示。Mini `GlobalScheduler` 管批任务，服务的原子放置入口是 `scheduler/serving.py`。实验选址先确定目标服务，再让实际 Gateway 验证和转发。一次在途故障记录失败；下一请求重新选址。实验动作、原生重试、PAI 作业重建各有独立记录，不能把前两者合并算一次原生容错。
+现有 Fake Accelerator 提供资源与生命周期语义。Fake CPU 资源不会算出模型输出。STORM 模拟首 token、逐 token 和排队代价，CPU 实机另走现有 llama.cpp 演示。Mini `GlobalScheduler` 管批任务，服务的原子放置入口是 `scheduler/serving.py`。实验选址先确定目标服务，再让实际 Gateway 验证和转发。转发前拒绝最多触发一次重新选址。在途故障记录失败，下一请求按实时状态选址。实验操作、选路尝试、Mini 转发和 PAI 作业重建分别记账。
 
 ## 上游源码审查
 

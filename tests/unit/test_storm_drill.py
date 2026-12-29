@@ -14,16 +14,19 @@ from storm.metrics import summarize
 EVIDENCE = Path(__file__).resolve().parents[2] / "docs/storm-evidence"
 
 
-def test_drill_evidence_checksums_and_recomputed_metrics() -> None:
+def test_published_evidence_checksums() -> None:
     for line in (EVIDENCE / "SHA256SUMS").read_text(encoding="ascii").splitlines():
         digest, name = line.split("  ")
         path = (EVIDENCE / name).resolve()
         assert path.is_relative_to(EVIDENCE)
         assert hashlib.sha256(path.read_bytes()).hexdigest() == digest, name
 
+
+@pytest.mark.parametrize("series", [EVIDENCE, EVIDENCE / "precise"], ids=["original", "precise"])
+def test_drill_outcomes_and_recomputed_metrics(series: Path) -> None:
     plans = {p["id"]: p["config"] for p in presets()}
     for engine, network in (("native", "native"), ("llm-d", "toxiproxy")):
-        folder = EVIDENCE / ("native" if engine == "native" else "go")
+        folder = series / ("native" if engine == "native" else "go")
         rows = json.loads((folder / "results.json").read_bytes())
         assert [r["preset"] for r in rows] == [
             k for k in plans for _ in range(2 if k == "07" else 1)
@@ -37,6 +40,8 @@ def test_drill_evidence_checksums_and_recomputed_metrics() -> None:
             report = verify(data, rid)
             run = report["run"]
             assert run["engine"] == engine and run["network"] == network
+            if series.name == "precise":
+                assert run["environment"]["clock"] == "perf_counter"
             assert run["status"] == "completed" and run["consistency"]["ok"]
             assert run["load_hash"] == row["load_hash"]
             assert run["consistency"] == row["consistency"]
