@@ -35,6 +35,10 @@ jobs:
           uv run mini-cloud --help >/dev/null
           legacy_output="$(uv run mini-docker-cloud --help 2>&1)"
           grep -Fq "deprecated" <<<"${legacy_output}"
+      - name: Verify the standalone wheel outside the source checkout
+        run: |
+          uv build --wheel --out-dir "${RUNNER_TEMP}/mini-wheels"
+          uv run --locked python scripts/release_gate.py wheel-smoke --dist-dir "${RUNNER_TEMP}/mini-wheels"
       - name: Validate evidence contract
         run: uv run python scripts/validate_evidence.py
       - name: Validate runtime profile contracts

@@ -1,5 +1,7 @@
 # Mini AI Cloud 0.8.0 · 联合发布
 
+控制面 wheel 仅附上默认开发模式所需的 `scripts/fake_inference.py` 和运行配置。安装检查在仓库外的全新环境导入 API。STORM 与前端使用配套联合包，真实 CPU 模型需要另行准备。Kind 演练和 CLI 证据采集请在完整源码检出中运行。Fake 推理只用于隔离的开发和测试环境。
+
 与 [Observatory 0.4.0](https://github.com/shouchengzhuang-cmyk/Observatory/releases/tag/v0.4.0) 配套。旧组合为 Mini 0.7.1、Observatory 0.3.1。两个版本都不执行生产部署。项目将实卡验证单独留待后续授权，`REAL_HW_NOT_RUN`，硬件证据上限 L2。
 
 ## 从源码运行

@@ -874,14 +874,27 @@ def wheel_smoke(root: Path, dist_dir: Path) -> None:
         python = environment / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         cli = environment / ("Scripts/mini-cloud.exe" if os.name == "nt" else "bin/mini-cloud")
         _run(("uv", "pip", "install", "--python", str(python), str(wheels[0])), root)
-        _run((str(cli), "--help"), root)
+        # Run outside the checkout. An editable import can mask missing wheel data.
+        _run((str(cli), "--help"), Path(temporary))
+        _run(
+            (
+                str(python),
+                "-I",
+                "-c",
+                "import os; os.environ['APP_ENV'] = 'test'; "
+                "from api.main import app; "
+                "assert app.state.fake_replica_runtime.script_path.is_file()",
+            ),
+            Path(temporary),
+        )
         result = _run(
             (
                 str(python),
+                "-I",
                 "-c",
                 "import importlib.metadata; print(importlib.metadata.version('mini-ai-cloud'))",
             ),
-            root,
+            Path(temporary),
         )
         if result.stdout.strip() != RELEASE_VERSION:
             raise ReleaseGateError("installed wheel version does not match release version")
