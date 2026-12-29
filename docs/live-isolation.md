@@ -1,5 +1,7 @@
 # Live 集成测试隔离
 
+> 早期实测按原版本保留。当前边界见 [联合验收](convergence-release.md)。
+
 ## 本地运行
 
 在 Linux 或 WSL 的 Mini 根目录运行。需要 Python 3.12、uv、Bash 和本地 Unix socket 上的 Docker Engine。首次运行需要获取锁定的依赖及 PostgreSQL 16、Redis 7.4 Alpine 镜像。不要连接已有部署。

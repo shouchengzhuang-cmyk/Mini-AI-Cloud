@@ -1,5 +1,9 @@
 # Mini AI Cloud
 
+[Convergence II 联合交付与安全验收](docs/convergence-release.md) · [CPU 启动](docs/observatory-cpu.md)
+
+![Observatory CPU 流式推理](https://raw.githubusercontent.com/shouchengzhuang-cmyk/Observatory/convergence-ii/v0.3.0/docs/cpu-stream.png)
+
 *An evidence-driven experimental control plane for reliable AI workload scheduling and model serving.*
 
 Python distribution、CLI、Compose project 与默认镜像统一使用 `mini-ai-cloud` / `mini-cloud` 身份；当前准备版本为 `0.7.0`。本分支只完成发布准备，不代表已经创建 Git tag、GitHub Release 或部署生产。

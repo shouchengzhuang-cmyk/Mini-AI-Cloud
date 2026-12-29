@@ -1,5 +1,7 @@
 # O2+ 共享调度证据
 
+> 早期实测按原版本保留。当前边界见 [联合验收](convergence-release.md)。
+
 ## 启用及回退
 
 在已启用 Observatory 并部署有效前端产物的 API 进程与调度进程上，设置 `MINI_OBSERVATORY_ENABLED=1` 和 `MINI_OBSERVATORY_EVIDENCE_REDIS=1`，沿用 Mini 已配置的 Redis。独立嵌入 GlobalScheduler 时传入 `DecisionRecorder(redis_url=settings.redis_url)`，退出前在后台线程调用 `close()`。所有实例使用相同数据库、容量、TTL 和可靠的 UTC 时钟。Redis 需要允许 MGET、EVAL 及脚本中的时间、字符串和有序集合操作。只支持可信的独立 Redis 服务，部署建议启用 AOF 并限制访问，生产密码沿用现有密钥配置。

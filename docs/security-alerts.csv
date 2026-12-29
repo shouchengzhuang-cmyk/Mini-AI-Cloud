@@ -1,0 +1,82 @@
+id,advisory,package,manifest,severity,range,main,affected_main,candidate,affected_candidate
+91,GHSA-5qxg-3g64-7g62,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+90,GHSA-j77v-qg7h-37qr,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+89,GHSA-6hxh-7x44-pwfg,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+88,GHSA-jcqr-c9r9-vgjh,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+87,GHSA-7mx6-8qvh-pvc4,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+86,GHSA-fmp2-7mgr-gp5h,filelock,uv.lock,medium,< 4.3.0,3.32.3,True,4.3.0,False
+85,GHSA-gqj6-5294-r46r,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+84,GHSA-vggp-mrgc-7g8j,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+83,GHSA-v72p-9mx4-gh3c,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+82,GHSA-x3f4-g3q6-f985,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+81,GHSA-hjx8-83j4-9x3q,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+80,GHSA-h4mc-mqxc-5vrm,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+79,GHSA-8gxc-gmm5-cjc4,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+78,GHSA-22wc-j8c9-7gxg,filelock,uv.lock,medium,< 4.3.0,3.32.3,True,4.3.0,False
+77,GHSA-jw9g-h6rh-jp8v,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+76,GHSA-fff3-xpx8-wvvv,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+75,GHSA-8f2v-28m2-26xx,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+74,GHSA-q5j8-xrw5-8mhf,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+73,GHSA-f37p-fqrx-f498,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+72,GHSA-6w8w-m5rc-xhvp,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+71,GHSA-qhq2-c99f-cqjv,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+70,GHSA-c7vg-7rqj-fjhq,filelock,uv.lock,medium,< 4.3.0,3.32.3,True,4.3.0,False
+69,GHSA-57mc-wxv7-332q,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+68,GHSA-qg3h-xpfc-449f,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+67,GHSA-cx2x-xp53-fq3w,filelock,uv.lock,medium,< 4.3.0,3.32.3,True,4.3.0,False
+66,GHSA-f65c-c2qh-wf3m,filelock,uv.lock,low,< 4.3.0,3.32.3,True,4.3.0,False
+65,GHSA-386w-3w6q-9c53,filelock,uv.lock,low,">= 3.13.2, <= 4.2.11",3.32.3,True,4.3.0,False
+64,GHSA-jm3w-gw2p-xjfj,aiohttp,uv.lock,high,<= 3.14.3,3.14.3,True,3.14.4,False
+63,GHSA-pw86-h8fm-j323,aiohttp,uv.lock,high,<= 3.14.3,3.14.3,True,3.14.4,False
+62,GHSA-28qf-cpwq-vmc2,aiohttp,uv.lock,high,<= 3.14.3,3.14.3,True,3.14.4,False
+61,GHSA-3rp8-rxj8-mvjw,aiohttp,uv.lock,high,<= 3.14.3,3.14.3,True,3.14.4,False
+60,GHSA-24c4-3p7v-29cm,aiohttp,uv.lock,high,<= 3.14.3,3.14.3,True,3.14.4,False
+59,GHSA-5pv8-vvhc-h7jv,aiohttp,uv.lock,medium,<= 3.14.3,3.14.3,True,3.14.4,False
+58,GHSA-h4cc-hm5h-fmm9,aiohttp,uv.lock,high,<= 3.14.3,3.14.3,True,3.14.4,False
+57,GHSA-xgw8-8ccx-rmqh,aiohttp,uv.lock,high,<= 3.14.3,3.14.3,True,3.14.4,False
+56,GHSA-5rmc-48h2-hvcm,aiohttp,uv.lock,high,<= 3.14.3,3.14.3,True,3.14.4,False
+55,GHSA-6627-m3xw-93mp,filelock,uv.lock,medium,">= 3.30.0, <= 4.2.0",3.32.3,True,4.3.0,False
+54,GHSA-9c4x-gm8v-wgc4,filelock,uv.lock,medium,">= 3.30.0, <= 4.2.0",3.32.3,True,4.3.0,False
+53,GHSA-8mx5-7m5m-r77g,filelock,uv.lock,medium,">= 3.10.0, <= 4.2.0",3.32.3,True,4.3.0,False
+52,GHSA-cwqr-hh33-gh44,filelock,uv.lock,medium,">= 3.20.4, <= 4.2.0",3.32.3,True,4.3.0,False
+51,GHSA-rfpc-qcw5-3pc4,filelock,uv.lock,medium,">= 3.22.0, <= 4.2.0",3.32.3,True,4.3.0,False
+50,GHSA-69hj-f68j-2879,filelock,uv.lock,medium,<= 4.2.0,3.32.3,True,4.3.0,False
+49,GHSA-j8f7-rjxc-mr56,filelock,uv.lock,medium,">= 3.20.4, <= 4.0.8",3.32.3,True,4.3.0,False
+48,GHSA-m462-7rxw-wvpg,filelock,uv.lock,medium,">= 3.30.0, <= 4.2.0",3.32.3,True,4.3.0,False
+47,GHSA-fq56-3cx3-fjxp,filelock,uv.lock,medium,">= 3.22.0, <= 4.2.0",3.32.3,True,4.3.0,False
+46,GHSA-6q48-6c7w-9gw2,certifi,uv.lock,critical,">= 2019.03.09, < 2026.10.18",2026.7.22,True,2026.10.18,False
+45,GHSA-9vhv-jxww-xfm5,filelock,uv.lock,low,">= 3.20.4, <= 4.2.0",3.32.3,True,4.3.0,False
+44,GHSA-567q-5qvw-pf92,filelock,uv.lock,low,">= 3.22.0, <= 4.2.0",3.32.3,True,4.3.0,False
+43,GHSA-cx28-75q4-x26q,virtualenv,uv.lock,low,< 21.14.9,21.7.4,True,21.19.0,False
+42,GHSA-494p-63j8-28p3,virtualenv,uv.lock,low,< 21.14.9,21.7.4,True,21.19.0,False
+41,GHSA-394h-qwmc-48pf,virtualenv,uv.lock,high,< 21.14.9,21.7.4,True,21.19.0,False
+40,GHSA-fc2g-4w5p-6whm,virtualenv,uv.lock,medium,< 21.14.9,21.7.4,True,21.19.0,False
+39,GHSA-6w3r-xr62-4xcp,virtualenv,uv.lock,high,< 21.14.9,21.7.4,True,21.19.0,False
+38,GHSA-qmx5-4p3x-wvqf,virtualenv,uv.lock,low,< 21.14.9,21.7.4,True,21.19.0,False
+37,GHSA-hhxq-47xx-j5xx,virtualenv,uv.lock,medium,< 21.14.9,21.7.4,True,21.19.0,False
+36,GHSA-v4x8-3wr5-3wq8,filelock,uv.lock,high,">= 3.20.4, <= 4.2.0",3.32.3,True,4.3.0,False
+35,GHSA-558c-9hv2-4prj,virtualenv,uv.lock,medium,< 21.14.9,21.7.4,True,21.19.0,False
+34,GHSA-cw65-gx24-rc82,virtualenv,uv.lock,medium,< 21.14.9,21.7.4,True,21.19.0,False
+33,GHSA-43mp-35q3-x3fq,virtualenv,uv.lock,medium,< 21.14.9,21.7.4,True,21.19.0,False
+32,GHSA-c978-59m8-c77v,virtualenv,uv.lock,high,< 21.14.9,21.7.4,True,21.19.0,False
+31,GHSA-vxj4-q4g9-crj7,virtualenv,uv.lock,high,<= 21.14.6,21.7.4,True,21.19.0,False
+30,GHSA-5vjq-rrrf-7h2q,virtualenv,uv.lock,high,<= 21.14.3,21.7.4,True,21.19.0,False
+29,GHSA-c947-3pg5-gm8q,virtualenv,uv.lock,high,<= 21.14.1,21.7.4,True,21.19.0,False
+28,GHSA-8rjx-v5ww-45pp,virtualenv,uv.lock,high,">= 20.26.6, <= 21.14.1",21.7.4,True,21.19.0,False
+27,GHSA-f9xw-jh8m-3mwq,aiohttp,uv.lock,medium,<= 3.14.3,3.14.3,True,3.14.4,False
+26,GHSA-gx76-c99x-2c96,aiohttp,uv.lock,low,<= 3.14.3,3.14.3,True,3.14.4,False
+25,GHSA-6cjc-53gc-5rqm,aiohttp,uv.lock,medium,<= 3.14.3,3.14.3,True,3.14.4,False
+24,GHSA-pqxq-w44r-73xw,aiohttp,uv.lock,medium,<= 3.14.3,3.14.3,True,3.14.4,False
+23,GHSA-9xw5-w5jj-pvcg,aiohttp,uv.lock,high,">= 2.0.0, < 3.14.4",3.14.3,True,3.14.4,False
+21,GHSA-5639-2j2p-m4mx,Mako,uv.lock,medium,<= 1.4.1,1.4.1,True,1.4.2,False
+20,GHSA-54p9-h82j-f925,multidict,uv.lock,medium,">= 6.7.0, <= 6.9.0",6.7.1,True,6.9.1,False
+19,GHSA-p58f-9548-mpm2,virtualenv,uv.lock,high,<= 21.7.12,21.7.4,True,21.19.0,False
+18,GHSA-x78j-v8h9-3j2q,virtualenv,uv.lock,high,<= 21.7.11,21.7.4,True,21.19.0,False
+17,GHSA-94p9-xgh2-xp45,virtualenv,uv.lock,high,<= 21.7.11,21.7.4,True,21.19.0,False
+16,GHSA-9h9j-4vrj-gf7g,virtualenv,uv.lock,medium,<= 21.7.10,21.7.4,True,21.19.0,False
+15,GHSA-gh4c-6fx4-qh6g,urllib3,uv.lock,medium,">= 2.6.2, < 2.8.0",2.7.0,True,2.8.0,False
+14,GHSA-vxq7-64xx-v4gw,urllib3,uv.lock,high,">= 1.10.3, < 2.8.0",2.7.0,True,2.8.0,False
+13,GHSA-8988-9cw3-xx77,urllib3,uv.lock,high,">= 1.26.0, < 2.8.0",2.7.0,True,2.8.0,False
+12,GHSA-2g87-pp6c-29x5,aiohttp,uv.lock,high,<= 3.14.3,3.14.3,True,3.14.4,False
+11,GHSA-5wr8-gcqf-gqf3,aiohttp,uv.lock,high,<= 3.14.3,3.14.3,True,3.14.4,False
+10,GHSA-494j-54xm-rwp3,aiohttp,uv.lock,medium,<= 3.14.3,3.14.3,True,3.14.4,False
