@@ -1,4 +1,4 @@
-"""Run an isolated Mini control plane with real scheduling and a scripted fake runtime."""
+"""Run isolated Mini scheduling, Fake Runtime and optional real local CPU inference."""
 
 import argparse
 import asyncio
@@ -42,6 +42,8 @@ from core.redis import RedisQueue
 from models import Base
 from repositories.identity import ApiKeyRepository
 from scheduler.evidence import DecisionRecorder
+from scripts.observatory_cpu import CHAT, CpuRuntime, cpu_metadata, cpu_runtime, project_identity
+from scripts.observatory_cpu_setup import DEFAULT_DIR
 from scripts.observatory_lease import expire_demo_lease
 from scripts.observatory_probe import probe_runtime
 from worker.fake_runtime import FakeComputeRuntime
@@ -125,17 +127,18 @@ class DemoGate:
     """Allow only portal reads and the controlled demo mutations on this exact origin."""
 
     reads = re.compile(
-        r"/(?:livez|readyz|health|observatory(?:/.*)?|api/v1/(?:"
+        r"/(?:observatory-demo/cpu|livez|readyz|health|observatory(?:/.*)?|api/v1/(?:"
         r"auth/whoami|projects/current|projects/[0-9a-f-]+/quota|"
         r"tasks(?:/[0-9a-f-]+(?:/timeline|/scheduling|/logs)?)?|workers|"
         r"services(?:/[0-9a-f-]+/replicas)?|observatory/(?:workers/[\w.-]+/devices|"
         r"tasks/[0-9a-f-]+/(?:decisions|recovery)|gateway/traces)))"
     )
     writes = re.compile(
-        r"/(?:observatory-demo/(?:session|submit|logout|probe)|api/v1/tasks/[0-9a-f-]+/cancel)"
+        r"/(?:observatory-demo/(?:session|submit|logout|probe|cpu)|api/v1/tasks/[0-9a-f-]+/cancel)"
     )
 
-    def __init__(self, app: ASGIApp, port: int) -> None:
+    def __init__(self, app: ASGIApp, port: int, cpu: CpuRuntime | None = None) -> None:
+        self.cpu = cpu
         self.app = app
         self.host = f"{HOST}:{port}"
 
@@ -157,10 +160,22 @@ class DemoGate:
             or (origin and not valid_origin)
             or not (
                 (scope["method"] == "GET" and self.reads.fullmatch(path))
-                or (scope["method"] == "POST" and valid_origin and self.writes.fullmatch(path))
+                or (
+                    scope["method"] == "POST"
+                    and valid_origin
+                    and (
+                        self.writes.fullmatch(path)
+                        or (
+                            path == CHAT and self.cpu is not None and self.cpu.directory is not None
+                        )
+                    )
+                )
             )
         ):
             await Response(status_code=403)(scope, receive, send)
+            return
+        if path == CHAT and self.cpu is not None:
+            await self.cpu.chat(self.app, scope, receive, send)
             return
         await self.app(scope, receive, send)
 
@@ -275,16 +290,20 @@ def install_routes(
 
 
 @asynccontextmanager
-async def demo(port: int, *, delay: float = 5) -> AsyncIterator[DemoGate]:
+async def demo(
+    port: int, *, delay: float = 5, cpu_dir: Path | None = None
+) -> AsyncIterator[DemoGate]:
     # A cancelled SQL query can invalidate the pooled connection. Keep the database alive.
     uri = f"file:obs-{uuid.uuid4().hex}?mode=memory&cache=shared"
     async with aiosqlite.connect(uri, uri=True):
-        async with running_demo(port, delay, uri) as gate:
+        async with running_demo(port, delay, uri, cpu_dir) as gate:
             yield gate
 
 
 @asynccontextmanager
-async def running_demo(port: int, delay: float, uri: str) -> AsyncIterator[DemoGate]:
+async def running_demo(
+    port: int, delay: float, uri: str, cpu_dir: Path | None = None
+) -> AsyncIterator[DemoGate]:
     with tempfile.TemporaryDirectory(prefix="mini-observatory-") as directory:
         settings = DemoSettings(
             app_env="test",
@@ -314,7 +333,8 @@ async def running_demo(port: int, delay: float, uri: str) -> AsyncIterator[DemoG
         )
         db = MemoryDatabase(settings.database_url)
         async with db.engine.begin() as conn:
-            await conn.run_sync(Base.metadata.create_all)
+            metadata = cpu_metadata() if cpu_dir is not None else Base.metadata
+            await conn.run_sync(metadata.create_all)
         redis = FakeServer()
         queue = RedisQueue(settings.redis_url, log_stream_maxlen=1000)
         await connect_queue(queue, redis)
@@ -327,7 +347,8 @@ async def running_demo(port: int, delay: float, uri: str) -> AsyncIterator[DemoG
             enable_fake_serving=False,
         )
         async with app.router.lifespan_context(app):
-            project, user = await bootstrap(app, settings)
+            with project_identity(db, cpu_dir):
+                project, user = await bootstrap(app, settings)
             install_routes(app, settings, db, project, user)
             simulator = DemoRuntime(delay, db, settings, project)
             app.state.demo_lease_checks = simulator.checks
@@ -343,11 +364,15 @@ async def running_demo(port: int, delay: float, uri: str) -> AsyncIterator[DemoG
                 await connect_queue(worker.queue, redis)
                 worker.runtime = worker.executor.runtime = runtime
                 workers.append(worker)
-            async with probe_runtime(app, db), asyncio.TaskGroup() as group:
+            async with (
+                probe_runtime(app, db),
+                cpu_runtime(app, db, project, cpu_dir) as cpu,
+                asyncio.TaskGroup() as group,
+            ):
                 for worker in workers:
                     group.create_task(worker.run())
                 try:
-                    yield DemoGate(app, port)
+                    yield DemoGate(app, port, cpu)
                 finally:
                     for worker in workers:
                         worker.request_stop()
@@ -366,7 +391,7 @@ async def initial_batch(application: DemoGate) -> None:
                 while True:
                     response = await client.get("/api/v1/workers")
                     response.raise_for_status()
-                    if len(response.json()["items"]) == 2:
+                    if sum(w["id"].startswith("demo-node-") for w in response.json()["items"]) >= 2:
                         break
                     await asyncio.sleep(0.05)
             response = await client.post("/observatory-demo/submit", json={"scenario": "batch"})
@@ -376,14 +401,22 @@ async def initial_batch(application: DemoGate) -> None:
             response.raise_for_status()
 
 
-async def serve(port: int, stop_file: Path | None) -> None:
+async def serve(port: int, stop_file: Path | None, cpu_dir: Path | None = None) -> None:
     if stop_file is not None and await asyncio.to_thread(stop_file.exists):
         raise SystemExit("Choose an unused stop marker path")
     os.environ["MINI_OBSERVATORY_ENABLED"] = "1"
     os.environ["MINI_OBSERVATORY_DEMO"] = "1"
 
     os.environ.setdefault("MINI_OBSERVATORY_DIST", str(DEFAULT_DIST))
-    async with demo(port) as application:
+    # A demo must never inherit an external trace database from the shell.
+    os.environ.pop("MINI_OBSERVATORY_TRACE_URL", None)
+    if cpu_dir is not None:
+        cpu_dir = await asyncio.to_thread(cpu_dir.resolve)
+        await asyncio.to_thread(cpu_dir.mkdir, parents=True, exist_ok=True)
+        os.environ["MINI_OBSERVATORY_TRACE_URL"] = (
+            "sqlite+aiosqlite:///" + (cpu_dir / "traces.db").as_posix()
+        )
+    async with demo(port, cpu_dir=cpu_dir) as application:
         await initial_batch(application)
         server = uvicorn.Server(
             uvicorn.Config(
@@ -417,5 +450,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8891)
     parser.add_argument("--stop-file", type=Path)
+    parser.add_argument("--cpu", action="store_true")
+    parser.add_argument("--cpu-dir", type=Path, default=DEFAULT_DIR)
     args = parser.parse_args()
-    asyncio.run(serve(args.port, args.stop_file))
+    asyncio.run(serve(args.port, args.stop_file, args.cpu_dir if args.cpu else None))

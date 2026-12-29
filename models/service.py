@@ -53,6 +53,7 @@ class ReplicaHealth(StrEnum):
 
 
 class ServingRuntime(StrEnum):
+    LLAMA_CPP = "llama.cpp"  # Local demo only; public admission stays restricted.
     VLLM = "vllm"
     FAKE = "fake"
 
