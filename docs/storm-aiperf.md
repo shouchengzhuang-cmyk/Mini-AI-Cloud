@@ -2,20 +2,15 @@
 
 这是 AIPerf CLI → 独立 STORM 模拟副本的本地协议检查。它验证原始 OpenAI JSONL、真实 HTTP/SSE 和服务器上报的 token 数。它不经过 Mini Gateway，不测多副本调度、GPU 性能或真实模型质量。
 
-## 运行
+## 可选工具的安全边界
 
-本轮另存了 [138 项带哈希的环境锁](../scripts/aiperf-py312.lock)，适用 Linux x86-64、Python 3.12。主工程没有把压测工具加入服务依赖。准备独立环境需要约 870 MiB 安装空间和额外的下载缓存。请指定新的环境目录。
+**暂停推荐安装 AIPerf 0.15.0。** 独立复核发现三个依赖共五个 CVE，最高 Critical，当前没有同时满足上游要求的完整升级组合。详见[版本、公告和处置](storm-supply-chain.md)。本次 6 条请求的互操作测试是在审查前完成的。结果与 [138 项轮子哈希](../scripts/aiperf-py312.lock) 仅用于核验。此环境占用约 870 MiB，不随主工程安装、启动或分发。常规演练使用内建负载，仍可在证据包中取得 AIPerf JSONL。
 
-```bash
-export AIPERF_ENV="$PWD/build/aiperf-env"
-export MINI_PYTHON="$PWD/.venv/bin/python"
-uv venv --python 3.12 "$AIPERF_ENV"
-uv pip sync --only-binary :all: --require-hashes --python "$AIPERF_ENV/bin/python" scripts/aiperf-py312.lock
-```
+以下为历史复验条件。恢复推荐前需重解依赖、按版本重新查库、复核命名空间并重跑流式测试。隔离不能修复组件自身的漏洞。
 
 使用 Linux 或 WSL2。需要支持用户、网络、PID、IPC 和挂载命名空间的内核，安装有 unshare、ip 和两套独立 Python 环境。Mini 环境应能导入 storm.replica 与 storm.traffic。另一套受信环境中必须已安装 PyPI AIPerf 0.15.0。脚本不会安装依赖、下载模型或修改 AIPerf。研究快照的 0.16.0 不是本轮实测版本。
 
-从已集成的 Mini 根目录执行。下例中的两个环境路径分别指向已有的 Mini Python 和 AIPerf 环境目录。结果目录须尚不存在。
+当时从 Mini 源码根目录执行下列命令。环境变量分别指向隔离的 Mini 解释器和 AIPerf 环境。结果目录须尚不存在。
 
 ```bash
 "$MINI_PYTHON" -B scripts/storm_aiperf.py --aiperf-env "$AIPERF_ENV" --output ./aiperf-check
