@@ -119,6 +119,7 @@ class WorkerService:
             assert runtime_profile_catalog is not None
             self.kubernetes_runtime = KubernetesRuntime(
                 namespace=settings.kubernetes_namespace,
+                batch_deny_policy=settings.kubernetes_batch_deny_policy,
                 cluster_id=settings.cluster_id,
                 app_env=settings.app_env,
                 node_name=settings.worker_node_name or self.capabilities.hostname,

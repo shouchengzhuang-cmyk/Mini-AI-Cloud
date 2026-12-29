@@ -1,0 +1,14 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "mini-ai-cloud.fullname" . }}-batch-deny
+  namespace: {{ include "mini-ai-cloud.workloadNamespace" . }}
+  labels:
+    {{- include "mini-ai-cloud.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      mini-ai-cloud/network-isolation: deny
+  policyTypes: ["Ingress", "Egress"]
+  ingress: []
+  egress: []

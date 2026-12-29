@@ -1,16 +1,16 @@
 FROM python:3.12-slim-bookworm AS builder
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    VIRTUAL_ENV=/opt/venv \
-    PATH="/opt/venv/bin:$PATH"
+    UV_PROJECT_ENVIRONMENT=/opt/venv \
+    UV_LINK_MODE=copy
 
-RUN python -m venv "$VIRTUAL_ENV" \
-    && python -m pip install --upgrade pip
+RUN python -m pip install --no-cache-dir uv==0.12.5 \
+    && python -m pip uninstall --yes pip
 
 WORKDIR /src
 COPY . .
-RUN --mount=type=cache,target=/root/.cache/pip python -m pip install . \
-    && python -m pip uninstall --yes pip
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --locked --no-dev --no-editable --no-python-downloads
 
 
 FROM python:3.12-slim-bookworm AS runtime
@@ -23,8 +23,11 @@ ENV PYTHONUNBUFFERED=1 \
     VIRTUAL_ENV=/opt/venv \
     PATH="/opt/venv/bin:$PATH"
 
-RUN apt-get update \
-    && apt-get install --yes --no-install-recommends --only-upgrade libpcre2-8-0 \
+ARG DEBIAN_MIRROR_HOST=deb.debian.org
+RUN echo "$DEBIAN_MIRROR_HOST" | grep -Eq '^[a-zA-Z0-9.-]+$' \
+    && sed -i "s|http://deb.debian.org/|https://$DEBIAN_MIRROR_HOST/|g" /etc/apt/sources.list.d/debian.sources \
+    && apt-get -o APT::Update::Error-Mode=any update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade --yes --no-install-recommends \
     && rm -rf /var/lib/apt/lists/* \
     && python -m pip uninstall --yes pip \
     && groupadd --system --gid 10001 app \

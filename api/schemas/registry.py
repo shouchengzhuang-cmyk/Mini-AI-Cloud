@@ -2,7 +2,7 @@ import json
 import re
 import uuid
 from datetime import datetime
-from typing import Self
+from typing import Literal, Self
 
 from pydantic import (
     Field,
@@ -54,7 +54,7 @@ class RegisteredModelCreate(RequestModel):
     provider: StrictStr = Field(min_length=1, max_length=64)
     source: StrictStr = Field(min_length=1, max_length=1024)
     revision: StrictStr | None = Field(default=None, min_length=1, max_length=255)
-    runtime: ServingRuntime = ServingRuntime.VLLM
+    runtime: Literal[ServingRuntime.VLLM, ServingRuntime.FAKE] = ServingRuntime.VLLM
     default_gpu_count: StrictInt = Field(default=0, ge=0, le=64)
     runtime_defaults: RegisteredModelRuntimeDefaults = Field(
         default_factory=RegisteredModelRuntimeDefaults

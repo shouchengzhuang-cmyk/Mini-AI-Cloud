@@ -1,13 +1,10 @@
 import asyncio
-import os
 import uuid
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 import pytest
-import pytest_asyncio
 from redis.asyncio import Redis
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import delete, func, select
 
 from core.database import Database
 from core.enums import AcceleratorKind, AcceleratorVendor, AllocationAuthority, TaskStatus
@@ -22,50 +19,6 @@ from repositories.tasks import ClaimRejected, TaskRepository
 from repositories.workers import WorkerRepository
 
 pytestmark = [pytest.mark.integration, pytest.mark.live]
-
-DEFAULT_LIVE_DATABASE_URL = "postgresql+asyncpg://task:local-dev-only@127.0.0.1:5432/task_platform"
-DEFAULT_LIVE_REDIS_URL = "redis://127.0.0.1:6379/0"
-
-
-@pytest_asyncio.fixture
-async def live_database() -> AsyncIterator[Database]:
-    url = os.getenv("LIVE_DATABASE_URL", DEFAULT_LIVE_DATABASE_URL)
-    try:
-        database = Database(url)
-        async with asyncio.timeout(2):
-            async with database.session() as session:
-                await session.execute(text("SELECT 1"))
-    except Exception as exc:
-        if "database" in locals():
-            await database.dispose()
-        pytest.skip(f"live PostgreSQL is unavailable; set LIVE_DATABASE_URL ({type(exc).__name__})")
-
-    try:
-        yield database
-    finally:
-        await database.dispose()
-
-
-@pytest_asyncio.fixture
-async def live_redis() -> AsyncIterator[Redis]:
-    url = os.getenv("LIVE_REDIS_URL", DEFAULT_LIVE_REDIS_URL)
-    client = Redis.from_url(
-        url,
-        decode_responses=True,
-        socket_connect_timeout=1,
-        socket_timeout=2,
-    )
-    try:
-        async with asyncio.timeout(2):
-            await client.ping()
-    except Exception as exc:
-        await client.aclose()
-        pytest.skip(f"live Redis is unavailable; set LIVE_REDIS_URL ({type(exc).__name__})")
-
-    try:
-        yield client
-    finally:
-        await client.aclose()
 
 
 async def _register_live_worker(database: Database, worker_id: str, labels: dict[str, str]) -> None:

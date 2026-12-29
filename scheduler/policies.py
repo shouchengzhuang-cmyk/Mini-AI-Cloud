@@ -105,6 +105,7 @@ def choose_placement(
     workers: list[WorkerSnapshot],
     *,
     policy: str = "binpack",
+    ranked: list[Placement] | None = None,
 ) -> tuple[Placement | None, dict[str, RejectionReason]]:
     """Choose a deterministic placement from immutable scheduler snapshots."""
 
@@ -139,6 +140,8 @@ def choose_placement(
     if not placements:
         return None, rejected
     placements.sort(key=lambda item: (*item.score, item.worker_id, item.gpu_device_ids))
+    if ranked is not None:
+        ranked.extend(placements)
     return placements[0], rejected
 
 

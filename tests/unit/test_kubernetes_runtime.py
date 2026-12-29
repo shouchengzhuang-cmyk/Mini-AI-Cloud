@@ -171,6 +171,7 @@ def _runtime(
     app_env: str = "test",
     service_account_name: str | None = None,
     image_pull_secrets: Sequence[str] = (),
+    batch_deny_policy: str | None = None,
     networking_api: object | None = None,
     runtime_profile_catalog: RuntimeProfileCatalog | None = None,
 ) -> KubernetesRuntime:
@@ -184,10 +185,59 @@ def _runtime(
         api=batch,
         core_api=core,
         networking_api=networking_api,
+        batch_deny_policy=batch_deny_policy,
         service_account_name=service_account_name,
         image_pull_secrets=image_pull_secrets,
         runtime_profile_catalog=runtime_profile_catalog,
     )
+
+
+@pytest.mark.parametrize("fault", ["ok", "allow", "deleting", "selector", "missing", "online"])
+async def test_shared_isolation_policy_is_read_only_and_fails_closed(fault: str) -> None:
+    batch, core = _apis()
+    name = "release-batch-deny"
+    policy = client.V1NetworkPolicy(
+        metadata=client.V1ObjectMeta(name=name, namespace="runtime-tests"),
+        spec=client.V1NetworkPolicySpec(
+            pod_selector=client.V1LabelSelector(
+                match_labels={"mini-ai-cloud/network-isolation": "deny"}
+            ),
+            policy_types=["Ingress", "Egress"],
+        ),
+    )
+    read = AsyncMock(return_value=policy)
+    if fault == "allow":
+        policy.spec.egress = [client.V1NetworkPolicyEgressRule()]
+    elif fault == "deleting":
+        policy.metadata.deletion_timestamp = datetime.now(UTC)
+    elif fault == "selector":
+        policy.spec.pod_selector.match_expressions = [
+            client.V1LabelSelectorRequirement(key="extra", operator="Exists")
+        ]
+    elif fault == "missing":
+        read.side_effect = ApiException(status=404)
+    runtime = _runtime(
+        batch,
+        core,
+        batch_deny_policy=name,
+        networking_api=SimpleNamespace(read_namespaced_network_policy=read),
+    )
+    spec = _spec(network_enabled=fault == "online")
+    if fault in {"ok", "online"}:
+        handle = await runtime.prepare(spec)
+        labels = batch.create_namespaced_job.call_args.kwargs["body"].spec.template.metadata.labels
+        assert labels.get("mini-ai-cloud/network-isolation") == (
+            None if fault == "online" else "deny"
+        )
+        await runtime._delete_network_policy(handle)
+    else:
+        with pytest.raises(KubernetesRuntimeError, match="NetworkPolicy"):
+            await runtime.prepare(spec)
+        batch.create_namespaced_job.assert_not_awaited()
+    if fault == "online":
+        read.assert_not_awaited()
+    else:
+        read.assert_awaited_once_with(name=name, namespace="runtime-tests")
 
 
 async def test_prepare_builds_fenced_cpu_job_without_node_name_or_extended_resource() -> None:

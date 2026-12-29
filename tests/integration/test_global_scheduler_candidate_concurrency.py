@@ -1,5 +1,4 @@
 import asyncio
-import os
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
@@ -8,8 +7,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-import pytest_asyncio
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from api.schemas.accelerators import AcceleratorRequest
@@ -45,27 +43,7 @@ from scheduler.global_scheduler import GlobalScheduler
 
 pytestmark = [pytest.mark.integration, pytest.mark.live]
 
-DEFAULT_LIVE_DATABASE_URL = "postgresql+asyncpg://task:local-dev-only@127.0.0.1:5432/task_platform"
 REPOSITORY_ROOT = Path(__file__).parents[2]
-
-
-@pytest_asyncio.fixture
-async def scheduler_live_database() -> AsyncIterator[Database]:
-    url = os.getenv("LIVE_DATABASE_URL", DEFAULT_LIVE_DATABASE_URL)
-    try:
-        database = Database(url)
-        async with asyncio.timeout(2):
-            async with database.session() as session:
-                await session.execute(text("SELECT 1"))
-    except Exception as exc:
-        if "database" in locals():
-            await database.dispose()
-        pytest.skip(f"live PostgreSQL is unavailable; set LIVE_DATABASE_URL ({type(exc).__name__})")
-
-    try:
-        yield database
-    finally:
-        await database.dispose()
 
 
 async def _create_candidate(

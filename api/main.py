@@ -1,3 +1,5 @@
+import asyncio
+import os
 import time
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -12,6 +14,7 @@ from redis.exceptions import RedisError
 
 from api.errors import REQUEST_ID_HEADER, register_exception_handlers
 from api.middleware import RequestBodyLimitMiddleware
+from api.observatory_live import install_observatory
 from api.openapi import install_openapi_contract
 from api.routes import (
     admin,
@@ -51,6 +54,7 @@ from core.metrics import API_REQUEST_DURATION, API_REQUESTS
 from core.project_identity import PROJECT_VERSION
 from core.redis import RedisQueue
 from core.runtime_profiles import RuntimeProfileCatalog
+from scheduler.evidence import DecisionRecorder
 from scheduler.global_scheduler import GlobalScheduler
 from worker.kubernetes_serving_runtime import KubernetesServingRuntimeAdapter
 from worker.vllm_runtime import DockerVLLMRuntimeAdapter
@@ -62,10 +66,26 @@ def create_app(
     database: Database | None = None,
     queue: RedisQueue | None = None,
     start_control_plane: bool | None = None,
+    decision_recorder: DecisionRecorder | None = None,
+    enable_fake_serving: bool = True,
 ) -> FastAPI:
     resolved_settings = settings or get_settings()
     configure_logging(resolved_settings.log_level)
     logger = get_logger("api")
+    evidence_dir = os.environ.get("MINI_OBSERVATORY_EVIDENCE_DIR")
+    owned_recorder = None
+    if decision_recorder is None and os.getenv("MINI_OBSERVATORY_ENABLED") == "1":
+        if os.getenv("MINI_OBSERVATORY_EVIDENCE_REDIS") == "1":
+            try:
+                owned_recorder = DecisionRecorder(redis_url=resolved_settings.redis_url)
+                decision_recorder = owned_recorder
+            except Exception:
+                logger.warning("Redis decision evidence unavailable")
+        elif evidence_dir:
+            if Path(evidence_dir).is_absolute():
+                decision_recorder = DecisionRecorder(directory=Path(evidence_dir))
+            else:
+                logger.warning("Ignoring relative MINI_OBSERVATORY_EVIDENCE_DIR")
     resolved_database = database or Database(resolved_settings.database_url)
     resolved_queue = queue or RedisQueue(
         resolved_settings.redis_url,
@@ -133,7 +153,7 @@ def create_app(
         ),
     ]
     fake_replica_runtime: FakeReplicaRuntimeController | None = None
-    if resolved_settings.app_env in {"development", "test"}:
+    if enable_fake_serving and resolved_settings.app_env in {"development", "test"}:
         fake_replica_runtime = FakeReplicaRuntimeController(
             resolved_database,
             app_env=resolved_settings.app_env,
@@ -242,6 +262,7 @@ def create_app(
     if resolved_settings.scheduler_mode == "global":
         global_scheduler = GlobalScheduler(
             resolved_database.session_factory,
+            decision_recorder=decision_recorder,
             scheduler_id=f"{resolved_settings.cluster_id}:{uuid.uuid4()}",
             lease_seconds=resolved_settings.task_lease_seconds,
             policy=resolved_settings.scheduling_policy,
@@ -287,12 +308,17 @@ def create_app(
         finally:
             if should_start_control:
                 await control.stop()
+            if owned_recorder is not None:
+                await asyncio.to_thread(owned_recorder.close)
             if fake_replica_runtime is not None:
                 await fake_replica_runtime.close()
             if vllm_replica_runtime is not None:
                 await vllm_replica_runtime.close()
             if kubernetes_replica_runtime is not None:
                 await kubernetes_replica_runtime.close()
+            archive = getattr(getattr(_app.state, "gateway_traces", None), "archive", None)
+            if archive is not None:
+                await archive.close()
             await upstream_client.aclose()
             await resolved_queue.close()
             await resolved_database.dispose()
@@ -302,6 +328,7 @@ def create_app(
         version=PROJECT_VERSION,
         lifespan=lifespan,
     )
+    app.state.observatory_recorder = decision_recorder
     app.state.settings = resolved_settings
     app.state.database = resolved_database
     app.state.queue = resolved_queue
@@ -360,6 +387,7 @@ def create_app(
     app.include_router(datasets.router)
     app.include_router(events.router)
     install_workbench(app)
+    install_observatory(app)
     install_openapi_contract(app)
     return app
 

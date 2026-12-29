@@ -20,9 +20,9 @@ from typer._click.core import Command
 from typer.core import TyperGroup, TyperOption
 from typer.main import get_command
 
-RELEASE_VERSION = "0.6.0"
+RELEASE_VERSION = "0.7.1"
 # Pin this alongside RELEASE_VERSION so retries cannot discover a different predecessor.
-PREVIOUS_RELEASE_TAG: str | None = "v0.5.0"
+PREVIOUS_RELEASE_TAG: str | None = "v0.6.0"
 ACTION_SHA = re.compile(r"^[0-9a-f]{40}$")
 PINNED_IMAGE = re.compile(r"^[^\s@]+@sha256:[0-9a-f]{64}$")
 SECRET_PATTERNS = {
@@ -32,7 +32,7 @@ SECRET_PATTERNS = {
     "mini-cloud-api-key": re.compile(r"\bmkc_[a-f0-9]{16}_[A-Za-z0-9_-]{43}\b"),
 }
 SNAPSHOT_DIR = Path("contracts/release")
-READINESS_CONTRACT = SNAPSHOT_DIR / "v0.6-readiness.json"
+READINESS_CONTRACT = SNAPSHOT_DIR / "v0.7-readiness.json"
 CHART_ROOT = Path("deploy/helm/mini-ai-cloud")
 KIND_VERSION = "v0.27.0"
 KUBERNETES_VERSION = "v1.32.2"
@@ -197,31 +197,31 @@ def _validate_release_readiness(root: Path) -> None:
     }
     for field, value in expected.items():
         if contract.get(field) != value:
-            raise ReleaseGateError(f"v0.6 readiness contract field {field} must be {value}")
+            raise ReleaseGateError(f"v0.7 readiness contract field {field} must be {value}")
     kind = contract.get("kind_evidence")
     if not isinstance(kind, dict) or kind != {
         "required_claim": "KIND_K8S_PASS",
         "status": "PENDING_FINAL_P4_EVIDENCE",
     }:
-        raise ReleaseGateError("v0.6 readiness contract must keep final P4 evidence pending")
+        raise ReleaseGateError("v0.7 readiness contract must keep final P4 evidence pending")
     matrix = contract.get("support_matrix")
     if not isinstance(matrix, list) or not matrix:
-        raise ReleaseGateError("v0.6 readiness support matrix is empty")
+        raise ReleaseGateError("v0.7 readiness support matrix is empty")
     capabilities: set[str] = set()
     for item in matrix:
         if not isinstance(item, dict):
-            raise ReleaseGateError("v0.6 readiness support matrix entry must be an object")
+            raise ReleaseGateError("v0.7 readiness support matrix entry must be an object")
         capability = item.get("capability")
         if not isinstance(capability, str) or not capability or capability in capabilities:
-            raise ReleaseGateError("v0.6 readiness capabilities must be non-empty and unique")
+            raise ReleaseGateError("v0.7 readiness capabilities must be non-empty and unique")
         capabilities.add(capability)
         if item.get("implementation") != "IMPLEMENTED":
-            raise ReleaseGateError("v0.6 readiness matrix implementation state drifted")
+            raise ReleaseGateError("v0.7 readiness matrix implementation state drifted")
         if item.get("kind_evidence") != "PENDING_FINAL_P4_EVIDENCE":
-            raise ReleaseGateError("v0.6 readiness matrix cannot claim final P4 evidence yet")
+            raise ReleaseGateError("v0.7 readiness matrix cannot claim final P4 evidence yet")
         real_evidence = item.get("real_evidence")
         if real_evidence not in {"E1_NOT_RUN", "REAL_HW_NOT_RUN"}:
-            raise ReleaseGateError("v0.6 readiness matrix cannot claim unrun real evidence")
+            raise ReleaseGateError("v0.7 readiness matrix cannot claim unrun real evidence")
         if capability == "runtime-profile-serving" and real_evidence != "REAL_HW_NOT_RUN":
             raise ReleaseGateError("runtime-profile serving must retain REAL_HW_NOT_RUN")
     if capabilities != {
@@ -230,7 +230,7 @@ def _validate_release_readiness(root: Path) -> None:
         "runtime-profile-serving",
         "upgrade-uninstall-cleanup",
     }:
-        raise ReleaseGateError("v0.6 readiness support matrix capabilities drifted")
+        raise ReleaseGateError("v0.7 readiness support matrix capabilities drifted")
 
     adaptation = (root / "docs/kubernetes-adaptation-v0.6.md").read_text(encoding="utf-8")
     readiness = (root / "docs/v0.6-release-readiness.md").read_text(encoding="utf-8")
@@ -480,7 +480,7 @@ def validate_p4_evidence(
         environment.get("chart_version") != RELEASE_VERSION
         or environment.get("chart_app_version") != RELEASE_VERSION
     ):
-        raise ReleaseGateError("P4 evidence Chart identity does not match v0.6.0")
+        raise ReleaseGateError("P4 evidence Chart identity does not match v0.7.1")
     expected_chart_digest = chart_directory_digest(root / CHART_ROOT)
     if environment.get("chart_digest") != expected_chart_digest:
         raise ReleaseGateError("P4 evidence Chart digest does not match the release Chart")

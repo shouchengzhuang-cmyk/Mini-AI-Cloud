@@ -98,7 +98,7 @@ uv run python scripts/ascend_runtime_acceptance.py accept \
 
 The production-candidate NVIDIA contract is `nvidia-vllm-k8s@2.0.0`. Its pinned image,
 GFD constraints, fake Device Plugin scope, diagnostics, and real engine acceptance entry
-are documented in [`docs/nvidia-runtime.md`](../docs/nvidia-runtime.md). Its status remains
+are documented in [`docs/nvidia-runtime.md`](https://github.com/shouchengzhuang-cmyk/Mini-AI-Cloud/blob/convergence/mini-trace/docs/nvidia-runtime.md). Its status remains
 `REAL_HW_NOT_RUN` until the real-hardware command completes and immutable evidence is
 reviewed.
 

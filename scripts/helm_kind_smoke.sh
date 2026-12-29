@@ -33,6 +33,10 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 CHART="$ROOT/deploy/helm/mini-ai-cloud"
 KIND_VALUES="$CHART/ci/values-kind.yaml"
 DATA_STORES="$ROOT/deploy/kind-serving/10-data-stores.yaml"
+if [[ "${IMAGE##*/}" != *:* || "$IMAGE" == *@* || "$IMAGE" == *: ]]; then
+  echo "KIND_HELM_IMAGE must include a tag" >&2
+  exit 2
+fi
 CLUSTER="mac-$RUN_ID"
 CONTEXT="kind-$CLUSTER"
 RELEASE="mac-$RUN_ID"
@@ -45,10 +49,11 @@ KUBECONFIG_PATH="$TEMP_DIR/kubeconfig"
 APP_SECRET_FILE="$TEMP_DIR/app-secret.env"
 DATA_SECRET_FILE="$TEMP_DIR/data-secret.env"
 
+owns_cluster=false
 cleanup() {
   local status=$?
   trap - EXIT
-  if "$KIND_BIN" get clusters 2>/dev/null | grep -Fx "$CLUSTER" >/dev/null; then
+  if [[ "$owns_cluster" == true ]] && "$KIND_BIN" get clusters 2>/dev/null | grep -Fx "$CLUSTER" >/dev/null; then
     if ! "$KIND_BIN" delete cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG_PATH"; then
       status=1
     fi
@@ -70,7 +75,7 @@ wait_for_release_cleanup() {
   local remaining
   while true; do
     remaining=$("${KUBECTL[@]}" --namespace "$namespace" get \
-      all,configmaps,roles,rolebindings,serviceaccounts \
+      all,configmaps,roles,rolebindings,serviceaccounts,networkpolicies \
       --selector="app.kubernetes.io/instance=$RELEASE" --output=name)
     if [[ -z "$remaining" ]]; then
       return 0
@@ -98,7 +103,13 @@ fi
   --kubeconfig "$KUBECONFIG_PATH" \
   --image "$KIND_NODE_IMAGE" \
   --wait 120s
-"$KIND_BIN" load docker-image "$IMAGE" --name "$CLUSTER"
+owns_cluster=true
+if [[ "${KIND_HELM_CACHED:-0}" == 1 ]]; then
+  "$DOCKER_BIN" save --platform linux/amd64 "$IMAGE" postgres:16-alpine redis:7.4-alpine |
+    "$DOCKER_BIN" exec -i "$CLUSTER-control-plane" ctr -n k8s.io images import --platform linux/amd64 -
+else
+  "$KIND_BIN" load docker-image "$IMAGE" --name "$CLUSTER"
+fi
 
 KUBECTL=("$KUBECTL_BIN" --kubeconfig "$KUBECONFIG_PATH" --context "$CONTEXT")
 HELM=("$HELM_BIN" --kubeconfig "$KUBECONFIG_PATH" --kube-context "$CONTEXT")
@@ -159,6 +170,7 @@ rm -f -- "$APP_SECRET_FILE" "$DATA_SECRET_FILE"
 
 "${HELM[@]}" upgrade --install "$RELEASE" "$CHART" \
   --namespace "$SYSTEM_NAMESPACE" \
+  --set-string "image.repository=${IMAGE%:*},image.tag=${IMAGE##*:},config.servingImage=$IMAGE" \
   --values "$KIND_VALUES" \
   --set-string "namespaces.workload=$WORKLOAD_NAMESPACE" \
   --set-string "existingSecret.name=$APP_SECRET" \
@@ -175,22 +187,27 @@ rm -f -- "$APP_SECRET_FILE" "$DATA_SECRET_FILE"
 "${KUBECTL[@]}" --namespace "$SYSTEM_NAMESPACE" \
   rollout status "statefulset/$RELEASE-mini-ai-cloud-worker" --timeout=120s
 
-"${KUBECTL[@]}" auth can-i create services \
-  --namespace "$WORKLOAD_NAMESPACE" \
-  --as="system:serviceaccount:$SYSTEM_NAMESPACE:$RELEASE-mini-ai-cloud-control-plane" \
-  >/dev/null
+control="system:serviceaccount:$SYSTEM_NAMESPACE:$RELEASE-mini-ai-cloud-control-plane"
+worker="system:serviceaccount:$SYSTEM_NAMESPACE:$RELEASE-mini-ai-cloud-worker"
+assert_denied() {
+  local answer status=0
+  answer=$("${KUBECTL[@]}" auth can-i "$1" "$2" -n "$WORKLOAD_NAMESPACE" --as="$3") || status=$?
+  [[ "$status" == 1 && "$answer" == no ]]
+}
+assert_denied create services "$control"
+for verb in create delete patch update list watch; do
+  assert_denied "$verb" networkpolicies "$worker"
+done
+assert_denied get networkpolicies/unrelated "$worker"
+"${KUBECTL[@]}" --as="$worker" -n "$WORKLOAD_NAMESPACE" get "networkpolicy/$RELEASE-mini-ai-cloud-batch-deny" -o name
 "${KUBECTL[@]}" auth can-i create jobs.batch \
   --namespace "$WORKLOAD_NAMESPACE" \
   --as="system:serviceaccount:$SYSTEM_NAMESPACE:$RELEASE-mini-ai-cloud-worker" \
   >/dev/null
-if "${KUBECTL[@]}" auth can-i get secrets \
-  --namespace "$WORKLOAD_NAMESPACE" \
-  --as="system:serviceaccount:$SYSTEM_NAMESPACE:$RELEASE-mini-ai-cloud-worker" \
-  >/dev/null; then
-  echo "worker ServiceAccount unexpectedly has Secret read permission" >&2
-  exit 1
-fi
-
+assert_denied get secrets "$worker"
+test -z "$("${KUBECTL[@]}" -n "$WORKLOAD_NAMESPACE" get jobs -o name)"
+"${HELM[@]}" upgrade "$RELEASE" "$CHART" -n "$SYSTEM_NAMESPACE" --reuse-values --set-string config.logLevel=DEBUG --wait --timeout 5m
+"${HELM[@]}" rollback "$RELEASE" 1 -n "$SYSTEM_NAMESPACE" --wait --timeout 5m
 "${HELM[@]}" uninstall "$RELEASE" \
   --namespace "$SYSTEM_NAMESPACE" \
   --wait \

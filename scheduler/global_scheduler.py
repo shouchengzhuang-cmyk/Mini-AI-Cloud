@@ -18,6 +18,7 @@ from repositories.admission import AdmissionRepository, BatchAdmissionSnapshot
 from repositories.quotas import QuotaExceededError
 from repositories.scheduling import PlacementConflict, PreemptionContention, SchedulingRepository
 from scheduler.admission import AdmissionRequest
+from scheduler.evidence import DecisionRecorder
 from scheduler.policies import Placement, choose_placement, evaluate_snapshot
 
 SessionFactory = Callable[[], AsyncSession]
@@ -52,6 +53,7 @@ class GlobalScheduler:
         batch_size: int = 16,
         candidate_scan_limit: int = 128,
         runtime_profile_catalog: RuntimeProfileCatalog | None = None,
+        decision_recorder: DecisionRecorder | None = None,
     ) -> None:
         if batch_size < 1:
             raise ValueError("batch_size must be at least one")
@@ -70,6 +72,7 @@ class GlobalScheduler:
         self._batch_size = batch_size
         self._candidate_scan_limit = candidate_scan_limit
         self._runtime_profile_catalog = runtime_profile_catalog
+        self._decision_recorder = decision_recorder
         self._logger = get_logger("global_scheduler")
 
     async def run_once(self) -> GlobalSchedulerResult:
@@ -144,9 +147,14 @@ class GlobalScheduler:
                             for item in result.summary
                         }
                 else:
+                    ranked: list[Placement] | None = [] if self._decision_recorder else None
                     placement, rejected = choose_placement(
-                        candidate.snapshot, workers, policy=self._policy
+                        candidate.snapshot, workers, policy=self._policy, ranked=ranked
                     )
+                    if self._decision_recorder is not None and ranked is not None:
+                        self._decision_recorder.observe(
+                            session, candidate.snapshot, workers, ranked, rejected
+                        )
                 if placement is None:
                     reason = _admission_reason(rejected)
                     worker_id: str | None = None

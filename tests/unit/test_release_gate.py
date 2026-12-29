@@ -204,8 +204,8 @@ def _mutate_json(
 
 
 def test_release_version_has_pinned_predecessor() -> None:
-    assert RELEASE_VERSION == "0.6.0"
-    assert PREVIOUS_RELEASE_TAG == "v0.5.0"
+    assert RELEASE_VERSION == "0.7.1"
+    assert PREVIOUS_RELEASE_TAG == "v0.6.0"
 
 
 def test_release_notes_use_pinned_previous_tag(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -507,8 +507,8 @@ def test_publication_workflow_runs_p4_and_passes_exact_bundle_to_release_gate() 
 
 
 def test_release_readiness_rejects_unrun_real_hardware_claim(tmp_path: Path) -> None:
-    contract_source = ROOT / "contracts/release/v0.6-readiness.json"
-    contract_target = tmp_path / "contracts/release/v0.6-readiness.json"
+    contract_source = ROOT / "contracts/release/v0.7-readiness.json"
+    contract_target = tmp_path / "contracts/release/v0.7-readiness.json"
     contract_target.parent.mkdir(parents=True)
     contract = json.loads(contract_source.read_text(encoding="utf-8"))
     assert isinstance(contract, dict)

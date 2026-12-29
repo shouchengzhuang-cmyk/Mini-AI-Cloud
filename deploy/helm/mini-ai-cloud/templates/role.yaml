@@ -13,9 +13,6 @@ rules:
   - apiGroups: [""]
     resources: ["pods/status"]
     verbs: ["get"]
-  - apiGroups: [""]
-    resources: ["services"]
-    verbs: ["create", "delete", "get", "list"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -34,7 +31,8 @@ rules:
     verbs: ["get"]
   - apiGroups: ["networking.k8s.io"]
     resources: ["networkpolicies"]
-    verbs: ["create", "delete", "get", "list", "watch"]
+    resourceNames: [{{ printf "%s-batch-deny" (include "mini-ai-cloud.fullname" .) | quote }}]
+    verbs: ["get"]
   - apiGroups: ["batch"]
     resources: ["jobs"]
     verbs: ["create", "delete", "get", "list", "patch", "watch"]

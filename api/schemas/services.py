@@ -58,7 +58,7 @@ class ServiceCreate(RequestModel):
     logical_model_id: uuid.UUID | None = None
     model_variant_id: uuid.UUID | None = None
     model_revision: StrictStr | None = Field(default=None, min_length=1, max_length=255)
-    runtime: ServingRuntime = ServingRuntime.VLLM
+    runtime: Literal[ServingRuntime.VLLM, ServingRuntime.FAKE] = ServingRuntime.VLLM
     runtime_type: RuntimeType = RuntimeType.DOCKER
     image: StrictStr | None = Field(default=None, min_length=1, max_length=512)
     cpu_millicores: StrictInt = Field(default=1000, ge=1, le=1_024_000)

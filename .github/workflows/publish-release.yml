@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      RELEASE_VERSION: 0.6.0
+      RELEASE_VERSION: 0.7.1
       KIND_VERSION: v0.27.0
       KUBECTL_VERSION: v1.32.2
       GH_TOKEN: ${{ github.token }}
@@ -187,6 +187,8 @@ jobs:
 
       - name: Scan repository dependencies, secrets and misconfiguration
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        env:
+          TRIVY_HELM_KUBE_VERSION: "1.27.0"
         with:
           scan-type: fs
           scan-ref: .
@@ -198,6 +200,8 @@ jobs:
 
       - name: Scan release candidate container
         uses: aquasecurity/trivy-action@a9c7b0f06e461e9d4b4d1711f154ee024b8d7ab8 # v0.36.0
+        env:
+          TRIVY_HELM_KUBE_VERSION: "1.27.0"
         with:
           image-ref: mini-ai-cloud:release-gate
           scanners: vuln,secret,misconfig

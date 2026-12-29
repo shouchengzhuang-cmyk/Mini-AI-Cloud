@@ -15,6 +15,7 @@ data:
   LEGACY_ANONYMOUS_ENABLED: "false"
   BOOTSTRAP_ENABLED: {{ .Values.config.bootstrapEnabled | quote }}
   RATE_LIMIT_FAIL_OPEN: "false"
+  KUBERNETES_BATCH_DENY_POLICY: {{ printf "%s-batch-deny" (include "mini-ai-cloud.fullname" .) | quote }}
   KUBERNETES_IN_CLUSTER: "true"
   KUBERNETES_KUBECONFIG: ""
   KUBERNETES_NAMESPACE: {{ include "mini-ai-cloud.workloadNamespace" . | quote }}
@@ -24,7 +25,9 @@ data:
   KUBERNETES_SERVING_CLUSTER_ID: {{ .Values.config.servingClusterId | quote }}
   KUBERNETES_SERVING_IMAGE: {{ .Values.config.servingImage | quote }}
   KUBERNETES_SERVING_SERVICE_ACCOUNT_NAME: {{ .Values.workload.serviceAccountName | quote }}
-  KUBERNETES_SERVING_IMAGE_PULL_SECRETS: {{ join "," .Values.workload.imagePullSecrets | quote }}
+  {{- with .Values.workload.imagePullSecrets }}
+  KUBERNETES_SERVING_IMAGE_PULL_SECRETS: {{ join "," . | quote }}
+  {{- end }}
   SERVICE_ENDPOINT_HOST_ALLOWLIST: {{ printf "*.%s.svc.cluster.local" (include "mini-ai-cloud.workloadNamespace" .) | quote }}
   RUNTIME_PROFILE_MANIFEST_PATH: "/etc/mini-ai-cloud/runtime_profiles/manifest.json"
   WORKER_RUNTIME_TYPES: "kubernetes"
