@@ -15,6 +15,7 @@ data:
   LEGACY_ANONYMOUS_ENABLED: "false"
   BOOTSTRAP_ENABLED: {{ .Values.config.bootstrapEnabled | quote }}
   RATE_LIMIT_FAIL_OPEN: "false"
+  KUBERNETES_BATCH_DENY_POLICY: {{ printf "%s-batch-deny" (include "mini-ai-cloud.fullname" .) | quote }}
   KUBERNETES_IN_CLUSTER: "true"
   KUBERNETES_KUBECONFIG: ""
   KUBERNETES_NAMESPACE: {{ include "mini-ai-cloud.workloadNamespace" . | quote }}

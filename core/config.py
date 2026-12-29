@@ -169,6 +169,7 @@ class Settings(BaseSettings):
 
     kubernetes_namespace: str = "mini-ai-cloud"
     kubernetes_kubeconfig: str | None = None
+    kubernetes_batch_deny_policy: OptionalNonEmptyString = None
     kubernetes_in_cluster: bool = False
     kubernetes_cleanup_grace_seconds: int = Field(default=30, ge=0, le=3600)
     kubernetes_worker_pod_namespace: OptionalNonEmptyString = None

@@ -23,6 +23,7 @@ from core.runtime_profiles import (
 )
 from worker.runtime import ExecutionSpec, RuntimeFailure, RuntimeHandle, RuntimeLog
 
+ISOLATION_LABEL = "mini-ai-cloud/network-isolation"
 TASK_ID_LABEL = "mini-ai-cloud/task-id"
 PROJECT_ID_LABEL = "mini-ai-cloud/project-id"
 EXECUTION_ID_LABEL = "mini-ai-cloud/execution-id"
@@ -133,6 +134,7 @@ class KubernetesRuntime:
         poll_interval: float = 0.25,
         api: Any | None = None,
         core_api: Any | None = None,
+        batch_deny_policy: str | None = None,
         networking_api: Any | None = None,
         apps_api: Any | None = None,
         runtime_profile_catalog: RuntimeProfileCatalog | None = None,
@@ -190,6 +192,7 @@ class KubernetesRuntime:
             if value is not None:
                 validate_kubernetes_dns_subdomain(value, field_name=field_name)
         self.namespace = namespace.strip()
+        self._batch_deny_policy = batch_deny_policy
         self.cluster_id = cluster_id.strip()
         self.app_env = app_env
         self.node_name = node_name.strip() if node_name is not None and node_name.strip() else None
@@ -902,6 +905,29 @@ class KubernetesRuntime:
         execution_labels: Mapping[str, str],
     ) -> None:
         api = await self._ensure_networking_api()
+        if self._batch_deny_policy:
+            name = self._batch_deny_policy
+            try:
+                observed = await api.read_namespaced_network_policy(
+                    name=name, namespace=self.namespace
+                )
+            except ApiException as exc:
+                raise self._network_policy_operation_error("inspect", name, exc) from exc
+            policy_spec = observed.spec
+            selector = policy_spec.pod_selector
+            if (
+                observed.metadata.name != name
+                or observed.metadata.namespace != self.namespace
+                or observed.metadata.deletion_timestamp is not None
+                or execution_labels.get(ISOLATION_LABEL) != "deny"
+                or selector.match_labels != {ISOLATION_LABEL: "deny"}
+                or selector.match_expressions
+                or set(policy_spec.policy_types or []) != {"Ingress", "Egress"}
+                or policy_spec.ingress
+                or policy_spec.egress
+            ):
+                raise KubernetesRuntimeError("invalid shared deny-all NetworkPolicy")
+            return
         policy = self._build_network_policy(spec, execution_labels)
         policy_name = str(policy.metadata.name)
         try:
@@ -926,6 +952,8 @@ class KubernetesRuntime:
 
     async def _delete_network_policy(self, handle: RuntimeHandle) -> None:
         self._validate_handle(handle)
+        if self._batch_deny_policy:
+            return  # Helm owns this policy across executions.
         api = await self._ensure_networking_api()
         policy_name = self.network_policy_name(handle.object_id)
         expected_labels = self._network_policy_labels.get(policy_name) or dict(handle.labels)
@@ -1408,6 +1436,8 @@ class KubernetesRuntime:
             labels[RUNTIME_PROFILE_ID_LABEL] = spec.runtime_profile_id
         if spec.runtime_profile_version is not None:
             labels[RUNTIME_PROFILE_VERSION_LABEL] = spec.runtime_profile_version
+        if self._batch_deny_policy and not spec.network_enabled:
+            labels[ISOLATION_LABEL] = "deny"
         for key, value in labels.items():
             if not _LABEL_VALUE.fullmatch(value):
                 raise KubernetesRuntimeError(

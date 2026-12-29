@@ -1,6 +1,6 @@
 # S0 安全复核 · 2026-12-29
 
-**门禁仍阻断。** 联合分支 `convergence/mini-trace` 的锁文件和构建镜像复扫均无可修复的严重、高危依赖项。Helm 渲染后的 Worker Role 仍触发一项 HIGH 配置告警。没有新增忽略项或降低扫描阈值。未推送，未更改 main 或现有 Kubernetes 部署。
+**开发分支已收紧 Worker 权限。** Helm 在工作负载命名空间安装一条固定的双向拒绝策略。Worker 只能按名称读取，不能修改、删除或枚举策略。未改 Trivy 忽略文件或严重级别。
 
 ## 依赖范围
 
@@ -24,7 +24,9 @@
 - 本机缓存 `python:3.12-slim-bookworm`（sha256:0f5b26b9518d002b6173fd61daad821fa340635ebfec5bba471013f9ca114579）在原系统补丁步骤下仍有 3 CRITICAL、27 HIGH 可修复 Debian 命中。现按同一发行版应用已装软件包更新，索引获取失败立即终止构建。Docker Hub 拉取及默认 Debian 源在本机连接失败，实测通过 `--build-arg DEBIAN_MIRROR_HOST=mirrors.ustc.edu.cn` 使用 HTTPS 镜像，保留 Debian 签名校验。默认仍为 deb.debian.org。复扫系统包与 Python 包均为 0 项可修复 HIGH / CRITICAL。
 - [Trivy Helm 参数](https://trivy.dev/docs/dev/guide/references/configuration/cli/trivy_config/) 对应的 `TRIVY_HELM_KUBE_VERSION=1.27.0` 在安全、发布两条工作流的仓库与镜像步骤都生效。保留 Chart 原有最低版本。原先 v1.20.0 渲染失败掩盖了 3 个 HIGH。默认空的拉取凭据名称列表不再写入 ConfigMap，设置名称时仍原样传递。Helm 3.17.3 的 lint 会移除默认 null 的 nodePort，现允许省略该字段，显式端口仍限制 30000–32767，并增加默认值 lint。
 - 移除控制平面对 Services 的创建、删除及读取权限。Chart 安装阶段已经创建工作负载命名空间内的 `mini-ai-cloud-serving-pods` Headless Service，运行期适配器只管理 Pod。渲染校验精确检查允许的资源与动作。
-- 剩余 [KSV-0056](https://avd.aquasec.com/misconfig/ksv-0056) 来自工作负载命名空间的 Worker Role。Worker 为禁止联网的任务按执行标识创建并在回收时删除 NetworkPolicy（见 `worker/kubernetes_runtime.py`）。同一权限也可影响该命名空间内其他工作负载的网络策略。创建前名称动态生成，静态资源名白名单无法约束创建操作。应使用专用命名空间，并在引入对象级准入约束或分离网络策略管理后复核。当前 fs 和 image 均因这一条返回 1。
+- 首次复扫的 [KSV-0056](https://avd.aquasec.com/misconfig/ksv-0056) 来自 Worker 对 NetworkPolicy 的创建和删除权限。现在 Helm 同时渲染策略、按名称限定的 Role 和 KUBERNETES_BATCH_DENY_POLICY 配置。禁网任务启动前，Worker 重新读取策略，检查命名空间、名称、删除状态、精确选择器及双向空规则。验证失败不创建 Job。完成任务时保留共享策略。未配置该参数的独立旧版适配器仍使用按执行创建和回收的模式。
+- 临时 Kind 集群应用实际模板，模拟 Worker 服务账户读取指定策略成功。读取其他名称及 create、update、delete、patch、list、watch 均被拒绝。测试后销毁集群。该验证覆盖授权和策略对象，未实测跨 Pod 数据包。部署前确认 CNI 支持 NetworkPolicy，专用命名空间没有与禁网标签重叠的放行策略。Kubernetes 会合并多条策略的允许范围。
+- 升级前排空旧 Worker 并确认旧执行策略已回收，新 Chart 和 Worker 镜像配套更新。卸载或回滚前先排空依赖共享策略的禁网任务。不得在任务运行时删除共享策略。此次未更改现有部署。
 
 本地使用与 CI 相同的 Trivy 0.70.0 扫描器、阈值、原有忽略文件和 `--ignore-unfixed`。WSL 无法直接拉取镜像数据库，改由宿主机从官方 mirror.gcr.io/aquasec/trivy-db:2 下载并核对 OCI 层摘要。数据库更新时间为 2026-12-29 01:15:59 UTC，离线复扫使用内置配置规则，远端运行的规则版本可能不同。
 

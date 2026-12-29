@@ -139,10 +139,34 @@ def _assert_security(documents: list[dict[str, Any]]) -> None:
         (
             ("networking.k8s.io",),
             ("networkpolicies",),
-            ("create", "delete", "get", "list", "watch"),
+            ("get",),
         ),
         (("batch",), ("jobs",), ("create", "delete", "get", "list", "patch", "watch")),
     }
+    policies = [doc for doc in documents if doc["kind"] == "NetworkPolicy"]
+    name = str(worker_role["metadata"]["name"]).removesuffix("-worker") + "-batch-deny"
+    grants = [rule for rule in worker_role["rules"] if "networkpolicies" in rule["resources"]]
+    configs = [
+        doc["data"].get("KUBERNETES_BATCH_DENY_POLICY")
+        for doc in documents
+        if doc["kind"] == "ConfigMap"
+    ]
+    if (
+        len(policies) != 1
+        or policies[0]["metadata"]["name"] != name
+        or policies[0]["metadata"]["namespace"] != worker_role["metadata"]["namespace"]
+        or policies[0]["spec"]
+        != {
+            "podSelector": {"matchLabels": {"mini-ai-cloud/network-isolation": "deny"}},
+            "policyTypes": ["Ingress", "Egress"],
+            "ingress": [],
+            "egress": [],
+        }
+        or name not in configs
+        or len(grants) != 1
+        or grants[0].get("resourceNames") != [name]
+    ):
+        raise RuntimeError("Worker must only read the Helm-owned batch deny-all policy")
     if canonical_rules(control_role) != expected_control:
         raise RuntimeError("control-plane Role differs from the bounded P3 contract")
     if canonical_rules(worker_role) != expected_worker:
