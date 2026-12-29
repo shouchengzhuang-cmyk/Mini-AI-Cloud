@@ -515,6 +515,26 @@ def test_final_status_contract_includes_every_cleanup_terminal_state() -> None:
     }
 
 
+def test_cli_prints_cause_when_cleanup_failure_wraps_scenario_error(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    async def failing_run() -> None:
+        _raise_outcome(KindBatchE2EError("worker adoption timed out"), ["cleanup failed"])
+
+    monkeypatch.setattr("scripts.kind_batch_e2e.run_e2e_from_environment", failing_run)
+    monkeypatch.setattr(sys, "argv", ["kind_batch_e2e.py", "run"])
+
+    with pytest.raises(SystemExit) as exc_info:
+        main()
+
+    assert exc_info.value.code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "FAILED: Kind batch cleanup failed: cleanup failed\n" in captured.err
+    assert "CAUSE: KindBatchE2EError: worker adoption timed out\n" in captured.err
+
+
 def _set_nested(payload: dict[str, Any], path: tuple[str | int, ...], value: object) -> None:
     current: object = payload
     for key in path[:-1]:

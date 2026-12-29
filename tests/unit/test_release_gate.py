@@ -506,6 +506,22 @@ def test_publication_workflow_runs_p4_and_passes_exact_bundle_to_release_gate() 
     assert '--p4-evidence "$(P4_EVIDENCE_BUNDLE)"' in makefile
 
 
+def test_publication_workflow_preserves_p4_failure_diagnostics_and_gates_dr_upload() -> None:
+    workflow = (ROOT / ".github/workflows/publish-release.yml").read_text(encoding="utf-8")
+
+    assert 'p4_rc="${PIPESTATUS[0]}"' in workflow
+    assert 'make test-evidence-secret-scan P4_EVIDENCE_BUNDLE="${failed_bundle}"' in workflow
+    assert 'exit "${p4_rc}"' in workflow
+    assert "name: Upload redacted P4 evidence on failure" in workflow
+    assert (
+        "if: always() && steps.p4-evidence.outcome == 'failure' && "
+        "steps.p4-evidence.outputs.failed_bundle != ''"
+    ) in workflow
+    assert "id: dr-rehearsal" in workflow
+    assert "if: always() && steps.dr-rehearsal.outcome != 'skipped'" in workflow
+    assert "if-no-files-found: error" in workflow
+
+
 def test_release_readiness_rejects_unrun_real_hardware_claim(tmp_path: Path) -> None:
     contract_source = ROOT / "contracts/release/v0.8-readiness.json"
     contract_target = tmp_path / "contracts/release/v0.8-readiness.json"

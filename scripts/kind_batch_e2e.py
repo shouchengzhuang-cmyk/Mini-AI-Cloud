@@ -1145,6 +1145,8 @@ def main() -> None:
             raise AssertionError(args.command)
     except (KindBatchE2EError, KindServingE2EError) as exc:
         print(f"FAILED: {exc}", file=sys.stderr)
+        if exc.__cause__ is not None:
+            print(f"CAUSE: {type(exc.__cause__).__name__}: {exc.__cause__}", file=sys.stderr)
         raise SystemExit(1) from exc
 
 
