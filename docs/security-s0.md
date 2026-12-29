@@ -2,6 +2,8 @@
 
 **开发分支已收紧 Worker 权限。** Helm 在工作负载命名空间安装一条固定的双向拒绝策略。Worker 只能按名称读取，不能修改、删除或枚举策略。未改 Trivy 忽略文件或严重级别。
 
+b93c961 的独立源码快照和重建镜像用下述阈值复扫，两个命令均返回 0。两份报告均包含 Helm role.yaml 和 networkpolicy.yaml，均为 0 项命中。离线使用缓存漏洞库和内置配置检查，线上结果以对应提交的 Actions 为准。
+
 ## 依赖范围
 
 [失败的 Actions 运行](https://github.com/shouchengzhuang-cmyk/Mini-AI-Cloud/actions/runs/52461208239) 对应联合分支 51b4fb5，Trivy 0.70.0 对 uv.lock 报告 1 CRITICAL、13 HIGH。仓库扫描失败后镜像扫描未运行。同期通过 GitHub API 读取默认分支 main（9ef5dbf）开放的 81 条 Dependabot 记录，全部对应 uv.lock，包括 1 严重、24 高危、27 中危、29 低危。两套结果的覆盖范围不同，不应相加。
