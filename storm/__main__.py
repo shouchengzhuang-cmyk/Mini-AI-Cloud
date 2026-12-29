@@ -13,7 +13,7 @@ import subprocess
 import sys
 import time
 import webbrowser
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import Any
@@ -42,15 +42,40 @@ def prepare(home: Path) -> None:
             f.write(MARK)
     if not marker.is_file() or marker.read_text(encoding="utf8") != MARK:
         raise ValueError("use an empty directory dedicated to STORM")
-    for name in ("runs", "service.json", "service.log", "lock", "stop", "service.new"):
+    for name in (
+        "runs",
+        "service.json",
+        "service.log",
+        "lock",
+        "stop",
+        "service.new",
+        "stop.new",
+        "control.lock",
+    ):
         p = home / name
         if p.is_symlink() or p.is_junction() or (p.is_file() and p.stat().st_nlink != 1):
             raise ValueError("linked service path")
 
 
+def _retry[T](operation: Callable[[], T]) -> T:
+    # Windows indexers and short readers can deny delete sharing. Never turn a
+    # persistent failure into "not running" or a successful stop.
+    for delay in (0.02, 0.05, 0.1, 0.2, 0.4):
+        try:
+            return operation()
+        except (PermissionError, BlockingIOError) as exc:
+            if sys.platform != "win32" and not isinstance(exc, BlockingIOError):
+                raise
+            time.sleep(delay)
+    return operation()
+
+
 @contextmanager
-def exclusive(home: Path) -> Iterator[None]:
-    with (home / "lock").open("a+b") as f:
+def exclusive(home: Path, *, control: bool = False) -> Iterator[None]:
+    # Separate the lifetime lease from the short publish / signal / retire
+    # section. A late stop cannot overwrite a newer owner's stop request.
+    lock = home / ("control.lock" if control else "lock")
+    with _retry(lambda: lock.open("a+b")) as f:
         if f.tell() == 0:
             f.write(b".")
             f.flush()
@@ -58,17 +83,33 @@ def exclusive(home: Path) -> Iterator[None]:
         if sys.platform == "win32":
             import msvcrt
 
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+            def acquire() -> None:
+                msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
 
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            def acquire() -> None:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+        if control:
+            _retry(acquire)
+        else:
+            acquire()
         yield
+
+
+def _record(home: Path) -> dict[str, Any] | None:
+    try:
+        return dict(json.loads(_retry((home / "service.json").read_bytes)))
+    except FileNotFoundError:
+        return None
 
 
 def running(home: Path) -> dict[str, Any] | None:
     try:
-        info = json.loads((home / "service.json").read_bytes())
+        info = _record(home)
+        if info is None:
+            return None
         proc = psutil.Process(info["pid"])
         if (
             proc.create_time() == info["start"]
@@ -116,6 +157,23 @@ def _reuse(info: dict[str, Any], args: argparse.Namespace) -> dict[str, Any]:
     return info
 
 
+def _replace(path: Path, data: bytes) -> None:
+    tmp = path.with_suffix(".new")
+    try:
+        _retry(lambda: tmp.write_bytes(data))
+        _retry(lambda: os.replace(tmp, path))
+    finally:
+        _retry(lambda: tmp.unlink(missing_ok=True))
+
+
+def _retire(home: Path, nonce: str) -> None:
+    with exclusive(home, control=True):
+        owner = _record(home)
+        if owner and owner.get("nonce") == nonce:
+            _retry(lambda: (home / "stop").unlink(missing_ok=True))
+            _retry(lambda: (home / "service.json").unlink(missing_ok=True))
+
+
 def publish(home: Path, url: str, nonce: str, configuration: str = "") -> None:
     info = dict(
         pid=os.getpid(),
@@ -124,9 +182,8 @@ def publish(home: Path, url: str, nonce: str, configuration: str = "") -> None:
         nonce=nonce,
         configuration=configuration,
     )
-    tmp = home / "service.new"
-    tmp.write_bytes(canonical(info))
-    os.replace(tmp, home / "service.json")
+    with exclusive(home, control=True):
+        _replace(home / "service.json", canonical(info))
 
 
 async def serve(args: argparse.Namespace) -> None:
@@ -162,6 +219,8 @@ async def serve(args: argparse.Namespace) -> None:
         )
 
         class LocalServer(uvicorn.Server):
+            control_error: OSError | None = None
+
             async def startup(self, sockets: list[socket.socket] | None = None) -> None:
                 await super().startup(sockets)
                 if self.started:
@@ -170,17 +229,23 @@ async def serve(args: argparse.Namespace) -> None:
 
             async def on_tick(self, counter: int) -> bool:
                 try:
-                    if (home / "stop").read_text(encoding="ascii") == nonce:
+                    if _retry((home / "stop").read_bytes) == nonce.encode("ascii"):
                         return True
                 except FileNotFoundError:
                     pass
+                except OSError as exc:
+                    # Let Uvicorn drain requests and close the active experiment first.
+                    self.control_error = exc
+                    return True
                 return await super().on_tick(counter)
 
+        server = LocalServer(cfg)
         try:
-            await LocalServer(cfg).serve(sockets=[sock])
+            await server.serve(sockets=[sock])
+            if server.control_error:
+                raise server.control_error
         finally:
-            (home / "service.json").unlink(missing_ok=True)
-            (home / "stop").unlink(missing_ok=True)
+            _retire(home, nonce)
 
 
 def start(args: argparse.Namespace) -> dict[str, Any]:
@@ -315,27 +380,35 @@ def _demo(client: httpx.Client, url: str, preset: str, open_browser: bool) -> No
 
 def _stop(home: Path, owned: dict[str, Any]) -> None:
     deadline = time.monotonic() + 30
-    holders: list[psutil.Process] = []
-    if sys.platform == "win32":
-        # service.json is unlinked before Python closes service.log. A matching
-        # venv forwarder inherits the same handle and can outlive the server.
-        with suppress(psutil.NoSuchProcess):
-            proc = psutil.Process(owned["pid"])
-            if proc.create_time() != owned["start"]:
-                return
-            holders.append(proc)
+    with exclusive(home, control=True):
+        if _record(home) != owned:
+            raise RuntimeError("STORM owner changed before stop")
+        proc = psutil.Process(owned["pid"])
+        if proc.create_time() != owned["start"] or not proc.is_running():
+            raise RuntimeError("STORM process changed before stop")
+        holders = [proc]
+        if sys.platform == "win32":
+            # A venv forwarder inherits service.log and may outlive the server.
             parent = proc.parent()
             if parent and parent.cmdline()[1:] == proc.cmdline()[1:]:
                 holders.append(parent)
-    (home / "stop").write_text(owned["nonce"], encoding="ascii")
-    while running(home) == owned:
-        if time.monotonic() > deadline:
-            raise RuntimeError("stop timed out; check service.log")
-        time.sleep(0.1)
-    if holders:
-        _, alive = psutil.wait_procs(holders, timeout=max(0, deadline - time.monotonic()))
+        _replace(home / "stop", owned["nonce"].encode("ascii"))
+    # Never keep reopening service.json while the server is unlinking it.
+    if sys.platform == "win32":
+        gone, alive = psutil.wait_procs(holders, timeout=max(0, deadline - time.monotonic()))
         if alive:
             raise RuntimeError("STORM still exiting; check service.log")
+        if any(getattr(p, "returncode", None) not in (None, 0) for p in gone):
+            raise RuntimeError("STORM exited with an error; check service.log")
+    else:
+        # A sibling process cannot reap the original launcher's zombie.
+        with suppress(psutil.NoSuchProcess):
+            while proc.is_running() and proc.status() != psutil.STATUS_ZOMBIE:
+                if time.monotonic() >= deadline:
+                    raise RuntimeError("stop timed out; check service.log")
+                time.sleep(0.1)
+    if _record(home) == owned:
+        raise RuntimeError("STORM left a stale service record; check service.log")
 
 
 def main() -> None:

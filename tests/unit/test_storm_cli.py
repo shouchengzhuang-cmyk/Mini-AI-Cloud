@@ -130,3 +130,112 @@ time.sleep(.6)
         log.rename(tmp_path / "retired.log")
     finally:
         child.wait(timeout=20)
+
+
+def test_stale_owner_cannot_signal_or_retire_successor(tmp_path: Path) -> None:
+    cli.publish(tmp_path, "http://127.0.0.1:0/storm", "first")
+    old = cli.running(tmp_path)
+    assert old
+    cli.publish(tmp_path, old["url"], "second")
+    current = cli.running(tmp_path)
+    assert current and current["nonce"] == "second"
+    stop = tmp_path / "stop"
+    stop.write_bytes(b"second")
+    with pytest.raises(RuntimeError, match="owner changed"):
+        cli._stop(tmp_path, old)
+    cli._retire(tmp_path, "first")
+    assert cli.running(tmp_path) == current and stop.read_bytes() == b"second"
+    stale = current | {"start": current["start"] - 1}
+    (tmp_path / "service.json").write_text(json.dumps(stale), encoding="utf8")
+    with pytest.raises(RuntimeError, match="process changed"):
+        cli._stop(tmp_path, stale)
+    assert stop.read_bytes() == b"second"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows file handle sharing")
+def test_busy_publication_preserves_record_and_retries(tmp_path: Path) -> None:
+    from threading import Timer
+
+    cli.publish(tmp_path, "http://127.0.0.1:0/storm", "old")
+    record = tmp_path / "service.json"
+    with record.open("rb") as reader:
+        with pytest.raises(PermissionError) as exc:
+            cli.publish(tmp_path, "http://127.0.0.1:0/storm", "new")
+        assert exc.value.winerror in (5, 32)
+        assert json.loads(record.read_bytes())["nonce"] == "old"
+        assert not (tmp_path / "service.new").exists()
+        release = Timer(0.12, reader.close)
+        release.start()
+        try:
+            cli.publish(tmp_path, "http://127.0.0.1:0/storm", "new")
+        finally:
+            release.join()
+    assert json.loads(record.read_bytes())["nonce"] == "new"
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows file handle sharing")
+@pytest.mark.parametrize("persistent", [False, True])
+def test_shutdown_unlink_sharing_violation(tmp_path: Path, persistent: bool) -> None:
+    from threading import Timer
+
+    service = """
+import sys, time
+from pathlib import Path
+from storm.__main__ import publish, _retire
+home = Path(sys.argv[1])
+publish(home, "http://127.0.0.1:0/storm", "test")
+deadline = time.monotonic()+15
+while not (home / "stop").exists() and time.monotonic()<deadline:
+    time.sleep(.01)
+_retire(home, "test")
+"""
+    record = tmp_path / "service.json"
+    log = tmp_path / "service.log"
+    with log.open("wb") as f:
+        child = subprocess.Popen([sys.executable, "-c", service, str(tmp_path)], stderr=f)
+    try:
+        deadline = time.monotonic() + 10
+        while not (owned := cli.running(tmp_path)):
+            assert child.poll() is None and time.monotonic() < deadline
+            time.sleep(0.05)
+        with record.open("rb") as reader:
+            if persistent:
+                with pytest.raises(
+                    RuntimeError, match=r"exited with an error|stale service record"
+                ):
+                    cli._stop(tmp_path, owned)
+            else:
+                release = Timer(0.2, reader.close)
+                release.start()
+                try:
+                    cli._stop(tmp_path, owned)
+                finally:
+                    release.join()
+    finally:
+        child.wait(timeout=20)
+    assert not (tmp_path / "stop").exists()
+    if persistent:
+        assert child.returncode != 0 and record.exists()
+        assert b"WinError 32" in log.read_bytes()
+    else:
+        assert child.returncode == 0 and not record.exists()
+        assert log.stat().st_size == 0
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows byte range lock")
+def test_locked_owner_read_does_not_report_absent(tmp_path: Path) -> None:
+    import msvcrt
+    from threading import Timer
+
+    cli.publish(tmp_path, "http://127.0.0.1:0/storm", "owned")
+    with (tmp_path / "service.json").open("r+b") as reader:
+        msvcrt.locking(reader.fileno(), msvcrt.LK_NBLCK, 1)
+        with pytest.raises(PermissionError):
+            cli.running(tmp_path)
+        release = Timer(0.12, reader.close)
+        release.start()
+        try:
+            current = cli.running(tmp_path)
+            assert current and current["nonce"] == "owned"
+        finally:
+            release.join()
