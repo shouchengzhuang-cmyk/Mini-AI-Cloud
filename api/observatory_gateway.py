@@ -18,6 +18,8 @@ from api.schemas.common import ResponseModel
 from api.trace_archive import TraceArchive
 from core.enums import ErrorCode
 from core.rbac import Permission, Principal, PrincipalKind, has_permission
+from repositories.services import EndpointSelection
+from worker.vllm_runtime import VLLMGpuEvidence
 
 TRACE_HEADER = "x-observatory-request-id"
 _TRACE_CODES = frozenset(
@@ -83,6 +85,11 @@ class GatewayTrace(ResponseModel):
     first_token_ms: float | None = None
     service_id: uuid.UUID | None = None
     replica_id: uuid.UUID | None = None
+    gpu_admission: VLLMGpuEvidence | None = None
+    _lookup: Callable[[EndpointSelection], VLLMGpuEvidence | None] | None = PrivateAttr(
+        default=None
+    )
+
     logical_model_id: uuid.UUID | None = None
     model_variant_id: uuid.UUID | None = None
     vendor: str | None = None
@@ -90,7 +97,18 @@ class GatewayTrace(ResponseModel):
     events: list[GatewayEvent] = Field(default_factory=list)
     _clock: float = PrivateAttr(default_factory=time.monotonic)
 
+    def record_binding(self, selection: EndpointSelection) -> None:
+        # A fallback route must not inherit evidence from a previous attempt.
+        self.gpu_admission = None
+        if self._lookup is not None and self.runtime not in ("fake", "real_cpu"):
+            try:
+                self.gpu_admission = self._lookup(selection)
+            except Exception:
+                # Optional observations must not break forwarding.
+                self.gpu_admission = None
+
     def finish(self) -> None:
+        self._lookup = None
         if self.duration_ms is None:
             self.duration_ms = self.elapsed()
         if self._publish and self.status_code is not None:

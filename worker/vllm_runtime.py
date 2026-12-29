@@ -7,6 +7,7 @@ import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from types import MappingProxyType
 from typing import Any, Protocol, cast
 
@@ -86,6 +87,116 @@ class VLLMRuntimeError(RuntimeError):
     """A service replica container lifecycle operation failed."""
 
 
+@dataclass(frozen=True, slots=True)
+class VLLMGpuEvidence:
+    """One observation at admission, never a live utilization metric."""
+
+    verified_at: datetime
+    device_count: int
+    occupied_device_count: int
+    source: str = "docker_cuda_vllm"
+
+
+class VLLMGpuVerificationError(VLLMRuntimeError):
+    """Only fixed, non-sensitive failure codes may cross the controller boundary."""
+
+
+def nvidia_uuid_set(ids: Sequence[str]) -> frozenset[str]:
+    result = frozenset(value.lower() for value in ids)
+    if (
+        not result
+        or len(result) != len(ids)
+        or any(
+            not re.fullmatch(r"gpu-[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}", value)
+            for value in result
+        )
+    ):
+        raise VLLMGpuVerificationError("invalid_uuid")
+    return result
+
+
+# A separate, short-lived CUDA client enumerates the container-visible devices.
+# It creates no model context and its PID cannot satisfy the two Docker top samples.
+_CUDA_PROBE = """
+import ctypes as c
+import signal
+import subprocess
+import sys
+import uuid
+
+signal.alarm(5)
+try:
+    driver = c.CDLL("libcuda.so.1")
+    status = driver.cuInit(0)
+    if status:
+        sys.exit(12 if status == 100 else 11)  # CUDA_ERROR_NO_DEVICE
+    count = c.c_int()
+    if driver.cuDeviceGetCount(c.byref(count)) or not 1 <= count.value <= 64:
+        sys.exit(12)
+    for i in range(count.value):
+        device = c.c_int()
+        raw = (c.c_ubyte * 16)()
+        if driver.cuDeviceGet(c.byref(device), i):
+            sys.exit(11)
+        if driver.cuDeviceGetUuid_v2(c.byref(raw), device):
+            sys.exit(11)
+        print("CUDA:GPU-" + str(uuid.UUID(bytes=bytes(raw))), flush=True)
+except (AttributeError, OSError):
+    sys.exit(11)
+try:
+    result = subprocess.run(
+        ["nvidia-smi", "--query-compute-apps=gpu_uuid,pid,used_gpu_memory",
+         "--format=csv,noheader,nounits"], timeout=2, check=False
+    )
+except subprocess.TimeoutExpired:
+    sys.exit(14)
+except OSError:
+    sys.exit(13)
+sys.exit(13 if result.returncode else 0)
+"""
+
+
+def _model_pids(container: Container) -> set[int]:
+    # NVML reports host PIDs. /proc inside the container uses a different PID namespace.
+    table = container.top(ps_args="-eo pid,args")
+    pids = set()
+    for pid, command in table["Processes"]:
+        if re.match(
+            r"^(?:\S*/)?python[\d.]*\s+-m\s+vllm\.entrypoints\.openai\.api_server(?:\s|$)"
+            r"|^VLLM::(?:EngineCore|Worker)(?:[_\s]|$)",
+            command,
+        ):
+            pids.add(int(pid))
+    return pids
+
+
+def _verify_output(
+    payload: bytes, expected: frozenset[str], model_pids: set[int]
+) -> VLLMGpuEvidence:
+    if len(payload) > 65536:
+        raise VLLMGpuVerificationError("malformed_probe")
+    visible = []
+    occupied = set()
+    for line in payload.decode("ascii").splitlines():
+        if line.startswith("CUDA:"):
+            visible.append(line.removeprefix("CUDA:"))
+            continue
+        parts = [field.strip() for field in line.split(",")]
+        if len(parts) != 3 or not parts[1].isdecimal():
+            raise VLLMGpuVerificationError("malformed_probe")
+        device, pid, memory = parts
+        if int(pid) in model_pids:
+            if device.lower() not in expected:
+                raise VLLMGpuVerificationError("uuid_mismatch")
+            if memory.isdecimal() and int(memory) > 0:
+                occupied.add(device.lower())
+    if not visible or nvidia_uuid_set(visible) != expected:
+        raise VLLMGpuVerificationError("uuid_mismatch")
+    if occupied != expected:
+        raise VLLMGpuVerificationError("model_not_on_gpu")
+    return VLLMGpuEvidence(datetime.now(UTC), len(visible), len(occupied))
+
+
 class VLLMReplicaRuntime(Protocol):
     """Small runtime boundary used by the service replica controller."""
 
@@ -161,6 +272,53 @@ class DockerVLLMRuntimeAdapter:
             raise VLLMRuntimeError(f"Docker Engine is unavailable: {exc}") from exc
         return str(details.get("Version", "unknown"))
 
+    async def verify_gpu(
+        self, handle: VLLMContainerHandle, *, device_ids: tuple[str, ...], labels: Mapping[str, str]
+    ) -> VLLMGpuEvidence:
+        expected = nvidia_uuid_set(device_ids)
+        required = {
+            **labels,
+            CLUSTER_ID_LABEL: self.cluster_id,
+            RUNTIME_LABEL: "vllm-docker",
+            MANAGED_LABEL: "true",
+            GPU_DEVICE_IDS_LABEL: ",".join(device_ids),
+        }
+        try:
+            return await asyncio.to_thread(self._sample_gpu, handle, expected, required)
+        except VLLMGpuVerificationError:
+            raise
+        except Exception:
+            raise VLLMGpuVerificationError("probe_unavailable") from None
+
+    def _sample_gpu(
+        self, handle: VLLMContainerHandle, expected: frozenset[str], labels: Mapping[str, str]
+    ) -> VLLMGpuEvidence:
+        container = self._container(handle)
+
+        def identity() -> str:
+            container.reload()
+            state = container.attrs["State"]
+            if (
+                container.id != handle.object_id
+                or any(container.labels.get(k) != v for k, v in labels.items())
+                or state.get("Running") is not True
+                or state.get("Status") != "running"
+                or not state.get("StartedAt")
+            ):
+                raise VLLMGpuVerificationError("container_changed")
+            return str(state["StartedAt"])
+
+        started = identity()
+        before = _model_pids(container)
+        code, output = container.exec_run(["python3", "-I", "-c", _CUDA_PROBE], stderr=False)
+        if code != 0:
+            reasons = {11: "cuda_unavailable", 12: "no_gpu", 13: "smi_unavailable", 14: "timeout"}
+            raise VLLMGpuVerificationError(reasons.get(code, "probe_unavailable"))
+        stable = before & _model_pids(container)
+        if identity() != started:
+            raise VLLMGpuVerificationError("container_changed")
+        return _verify_output(output, expected, stable)
+
     async def prepare(
         self,
         spec: VLLMLaunchSpec,
@@ -199,7 +357,10 @@ class DockerVLLMRuntimeAdapter:
         }
         options: dict[str, Any] = {
             "image": spec.image,
-            "command": list(spec.argv),
+            # The launch spec is a complete command. Do not append it to an
+            # image's own vllm serve entrypoint.
+            "entrypoint": [spec.argv[0]],
+            "command": list(spec.argv[1:]),
             "environment": environment,
             "detach": True,
             "stdin_open": False,

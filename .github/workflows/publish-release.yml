@@ -23,7 +23,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     env:
-      RELEASE_VERSION: 0.7.1
+      RELEASE_VERSION: 0.8.0
       KIND_VERSION: v0.27.0
       KUBECTL_VERSION: v1.32.2
       GH_TOKEN: ${{ github.token }}
@@ -686,6 +686,8 @@ jobs:
           uv pip install --python "${verification_dir}/retained-wheel-venv/bin/python" \
             "${retained_wheel}"
           "${verification_dir}/retained-wheel-venv/bin/mini-cloud" --help >/dev/null
+          (cd "${verification_dir}" && APP_ENV=test ./retained-wheel-venv/bin/python -I -c \
+            'from api.main import app; assert app.state.fake_replica_runtime.script_path.is_file()')
           test "$("${verification_dir}/retained-wheel-venv/bin/python" -c \
             'import importlib.metadata; print(importlib.metadata.version("mini-ai-cloud"))')" = \
             "${RELEASE_VERSION}"

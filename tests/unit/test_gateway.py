@@ -943,11 +943,18 @@ async def test_gateway_records_only_reported_upstream_usage_and_releases_replica
 
 async def test_gateway_enforces_connect_first_token_and_overall_deadlines(
     gateway_database: Database,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service_id, _replicas = await _ready_service(gateway_database)
+    # Give each phase its full budget regardless of SQLite or runner latency.
+    # Only the gateway reads this clock. asyncio still cancels real delayed reads.
+    monkeypatch.setattr(gateway_service_module, "time", SimpleNamespace(monotonic=lambda: 100.0))
+    dispatched: list[str] = []
 
     async def upstream(request: httpx.Request) -> httpx.Response:
         prompt = str(json.loads(request.content)["prompt"])
+        dispatched.append(prompt)
+        assert request.extensions["timeout"]["connect"] == 0.05
         if prompt == "connect":
             raise httpx.ConnectTimeout("connect timeout", request=request)
         if prompt == "first-token":
@@ -1013,6 +1020,7 @@ async def test_gateway_enforces_connect_first_token_and_overall_deadlines(
         chunks = [chunk async for chunk in overall.stream]
         assert chunks == [b'data: {"choices":[]}\n\n']
 
+    assert dispatched == ["connect", "first-token", "overall"]
     async with gateway_database.session() as session:
         rows = list(await session.scalars(select(ServingRequestUsage)))
         persisted_replicas = await ServiceRepository.list_replicas(session, service_id)
@@ -1030,6 +1038,59 @@ async def test_gateway_enforces_connect_first_token_and_overall_deadlines(
     assert all(replica.active_requests == 0 for replica in persisted_replicas)
     service_load = await metrics.snapshot(service_id)
     assert service_load is not None and service_load.active_requests == 0
+
+
+async def test_gateway_route_selection_can_exhaust_the_request_budget(
+    gateway_database: Database,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service_id, _replicas = await _ready_service(gateway_database)
+    now = 100.0
+    choose_route = GatewayRoutingRepository.choose_route
+
+    async def slow_route(
+        *args: Any, **kwargs: Any
+    ) -> tuple[ModelService | None, GatewayRoute | None]:
+        nonlocal now
+        selected = await choose_route(*args, **kwargs)
+        now += 0.25
+        return selected
+
+    async def unexpected_dispatch(_request: httpx.Request) -> httpx.Response:
+        pytest.fail("An expired request must not reach the upstream")
+
+    monkeypatch.setattr(gateway_service_module, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(GatewayRoutingRepository, "choose_route", staticmethod(slow_route))
+    metrics = GatewayMetrics()
+    async with httpx.AsyncClient(transport=httpx.MockTransport(unexpected_dispatch)) as client:
+        gateway = GatewayService(
+            gateway_database,
+            client,
+            metrics,
+            request_timeout=0.2,
+            first_token_timeout=0.1,
+            endpoint_host_allowlist="*.test",
+        )
+        with pytest.raises(APIError) as error:
+            await gateway.forward(
+                project_id=PROJECT_ID,
+                public_model="chat-main",
+                path="/v1/completions",
+                payload={"model": "chat-main", "prompt": "expired"},
+                request_headers={},
+                stream_requested=False,
+                client_disconnected=lambda: _false(),
+            )
+        assert error.value.code == "INFERENCE_REQUEST_TIMEOUT"
+
+    async with gateway_database.session() as session:
+        usage = (await session.scalars(select(ServingRequestUsage))).one()
+        replicas = await ServiceRepository.list_replicas(session, service_id)
+    assert usage.error_code == "INFERENCE_REQUEST_TIMEOUT"
+    assert usage.allocated_gpu_seconds is None
+    assert all(replica.active_requests == 0 for replica in replicas)
+    load = await metrics.snapshot(service_id)
+    assert load is not None and load.active_requests == 0
 
 
 async def test_gateway_returns_stable_no_healthy_replica_error(

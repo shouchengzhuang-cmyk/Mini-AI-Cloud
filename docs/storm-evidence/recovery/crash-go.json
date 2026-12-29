@@ -1,0 +1,64 @@
+{
+  "mode": "go",
+  "inputs": {
+    "source": "859a6d9df6a3c9cb77e37397209337a8bdfba38416be5a678116582307f83ce1",
+    "web_index": "1ec1123a33d691718087648d550e202160f30304006d4049d878f0a4ee630c44",
+    "storm-llmd.exe": "e722658e866e2c854f102979bb15114cc6f772c9048d50d8795176ab7baf09f7",
+    "toxiproxy.exe": "18c544b5c390ab489a9f1eef11c1a7e822fe87d6b277e4ece818621a03a813fa"
+  },
+  "config": {
+    "nodes": 2,
+    "replicas": 1,
+    "count": 48,
+    "rate": 3.0,
+    "seed": 42
+  },
+  "crash": {
+    "processes": 9,
+    "listening_roles": {
+      "sim": 0,
+      "storm-llmd.exe": 2,
+      "toxiproxy.exe": 1
+    },
+    "listeners": 6,
+    "samples": [
+      {
+        "ms": 109,
+        "active": 0,
+        "listeners": 0
+      },
+      {
+        "ms": 500,
+        "active": 0,
+        "listeners": 0
+      },
+      {
+        "ms": 1000,
+        "active": 0,
+        "listeners": 0
+      },
+      {
+        "ms": 2000,
+        "active": 0,
+        "listeners": 0
+      },
+      {
+        "ms": 4000,
+        "active": 0,
+        "listeners": 0
+      }
+    ],
+    "checkpoint_ok": 3,
+    "checkpoint_watermark": 23,
+    "fallback_count": 0
+  },
+  "restart": {
+    "status": "interrupted",
+    "ok": 3,
+    "watermark": 23,
+    "events": 23,
+    "zip_sha256": "a733da2317b7b11c7e4f660dba181297053dee080a3997cdf03ad41e88a7bb95",
+    "fallback_count": 0
+  },
+  "passed": true
+}

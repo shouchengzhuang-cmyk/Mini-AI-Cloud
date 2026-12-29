@@ -283,3 +283,25 @@ async def test_release_outcome_and_usage(
         async with gateway_database.session() as session:
             row = await session.scalar(select(ServingRequestUsage))
             assert (row is not None) == reject_fence
+
+
+def test_gpu_admission_resets_on_fallback_and_never_promotes_fake() -> None:
+    from datetime import UTC, datetime
+
+    from repositories.services import EndpointSelection
+    from worker.vllm_runtime import VLLMGpuEvidence
+
+    binding = VLLMGpuEvidence(datetime.now(UTC), 2, 2)
+    endpoint = EndpointSelection(uuid.uuid4(), uuid.uuid4(), 1, uuid.uuid4(), "http://localhost")
+    trace = GatewayTrace(path="/v1/chat/completions", streamed=False)
+    trace._lookup = lambda item: binding if item == endpoint else None
+    trace.record_binding(endpoint)
+    loaded = GatewayTrace.model_validate_json(trace.model_dump_json())
+    assert loaded.gpu_admission == binding
+    trace.record_binding(replace(endpoint, generation=2))
+    assert trace.gpu_admission is None
+    trace.runtime = "fake"
+    trace.record_binding(endpoint)
+    assert trace.gpu_admission is None
+    trace.finish()
+    assert trace._lookup is None

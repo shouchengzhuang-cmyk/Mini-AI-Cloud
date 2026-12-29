@@ -121,6 +121,15 @@ async def _proxy(
     trace = (
         recorder.begin(principal.project_id, path, payload.stream, runtime) if recorder else None
     )
+    controller = getattr(request.app.state, "vllm_replica_runtime", None)
+    if trace is not None and controller is not None:
+        project_id = principal.project_id
+        trace._lookup = lambda endpoint: controller.gpu_evidence(
+            project_id=project_id,
+            replica_id=endpoint.replica_id,
+            generation=endpoint.generation,
+            execution_id=endpoint.execution_id,
+        )
     try:
         result = await gateway.forward(
             project_id=principal.project_id,

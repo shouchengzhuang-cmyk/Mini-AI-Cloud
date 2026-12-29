@@ -605,6 +605,7 @@ class GatewayService:
         if trace:
             trace.service_id = service_id
             trace.replica_id = selection.replica_id
+            trace.record_binding(selection)
             trace.logical_model_id = route.logical_model_id
             trace.model_variant_id = route.model_variant_id
             trace.vendor = (
