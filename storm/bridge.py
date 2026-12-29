@@ -162,7 +162,9 @@ class MiniBridge:
                 "lease", {**details, "action": "acquired", "starting_conflict_rejected": True}
             )
             if name in recovered:
-                self._emit("recovery", {**details, "old_renewal_rejected": True})
+                self._emit(
+                    "lease", {**details, "action": "recovered", "old_renewal_rejected": True}
+                )
 
     async def _maintain(self) -> None:
         while not self._stop.is_set():
