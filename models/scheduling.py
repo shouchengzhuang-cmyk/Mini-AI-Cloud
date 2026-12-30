@@ -197,6 +197,34 @@ class ReservationGPUDevice(Base):
     released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
+class SchedulerPolicyRevision(Base):
+    """An immutable project decision. Rollback appends another revision."""
+
+    __tablename__ = "scheduler_policy_revisions"
+    __table_args__ = (
+        UniqueConstraint("project_id", "request_id", name="uq_scheduler_policy_request"),
+        CheckConstraint("version > 0", name="positive_version"),
+        CheckConstraint("policy IN ('binpack','spread')", name="allowed_policy"),
+        CheckConstraint("previous_policy IN ('binpack','spread')", name="allowed_previous"),
+        CheckConstraint("policy <> previous_policy", name="policy_changed"),
+        CheckConstraint("operation IN ('apply','rollback')", name="allowed_operation"),
+        CheckConstraint("length(snapshot_digest) = 64", name="digest_length"),
+    )
+
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("projects.id", ondelete="RESTRICT"), primary_key=True
+    )
+    version: Mapped[int] = mapped_column(Integer, primary_key=True)
+    request_id: Mapped[uuid.UUID] = mapped_column()
+    actor_user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"))
+    policy: Mapped[str] = mapped_column(String(16))
+    previous_policy: Mapped[str] = mapped_column(String(16))
+    operation: Mapped[str] = mapped_column(String(16))
+    experiment_id: Mapped[str] = mapped_column(String(64))
+    snapshot_digest: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+
+
 class PlacementAttempt(Base):
     __tablename__ = "placement_attempts"
     __table_args__ = (Index("ix_placement_task_created", "task_id", "created_at"),)

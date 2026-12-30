@@ -228,6 +228,46 @@
           }
         ]
       },
+      "orbit": {
+        "commands": {
+          "policy": {
+            "commands": {},
+            "deprecated": false,
+            "name": "policy",
+            "parameters": []
+          },
+          "snapshot": {
+            "commands": {},
+            "deprecated": false,
+            "name": "snapshot",
+            "parameters": [
+              {
+                "kind": "TyperOption",
+                "name": "fake",
+                "nargs": 1,
+                "options": [
+                  "--fake"
+                ],
+                "required": false,
+                "type": "boolean"
+              },
+              {
+                "kind": "TyperOption",
+                "name": "output",
+                "nargs": 1,
+                "options": [
+                  "--output"
+                ],
+                "required": true,
+                "type": "file"
+              }
+            ]
+          }
+        },
+        "deprecated": false,
+        "name": "orbit",
+        "parameters": []
+      },
       "project": {
         "commands": {
           "create": {
@@ -1043,6 +1083,6 @@
       }
     ]
   },
-  "release_version": "0.8.0",
+  "release_version": "0.9.0",
   "schema_version": "1.0.0"
 }

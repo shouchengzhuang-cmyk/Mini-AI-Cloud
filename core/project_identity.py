@@ -3,7 +3,7 @@
 from importlib.metadata import PackageNotFoundError, version
 
 PROJECT_NAME = "mini-ai-cloud"
-DEVELOPMENT_VERSION = "0.8.0"
+DEVELOPMENT_VERSION = "0.9.0"
 
 try:
     PROJECT_VERSION = version(PROJECT_NAME)
