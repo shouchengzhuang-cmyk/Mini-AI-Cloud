@@ -233,6 +233,7 @@ async def test_a_lifecycle(
         assert settled.id == reservation.id and settled.state == "released"
         assert settled.released_at is not None
         ledger = (await session.scalars(select(UsageLedger))).one()
+        assert ledger.task_id == job.task_id
         assert ledger.execution_id == job.execution_id
         logs = (await session.scalars(select(TaskLog).order_by(TaskLog.sequence))).all()
         assert [log.sequence for log in logs] == list(range(1, len(logs) + 1))
@@ -243,6 +244,8 @@ async def test_a_lifecycle(
         outbox = sorted(await session.scalars(select(OutboxEvent.event_type)))
         assert outbox == ["task.assigned", "task.ready", "task.terminal"]
     print(f"A HTTP={created.status_code} {states}")
+    print(f"A task_id={key} execution_id={job.execution_id}")
+    print(f"A reserved_for={reservation.execution_id} ledger_for={ledger.execution_id}")
     print(f"A reservation={reservation.state}>{settled.state} ledger=1 outbox={outbox}")
 
 
@@ -453,6 +456,7 @@ async def _lose_worker(db: Database) -> tuple[TaskAssignment, uuid.UUID]:
     assert states.endswith("running > failed > retrying > queued")
     print(f"E heartbeat={heartbeat_only} expired={expired} reserved={worker.reserved_gpus}")
     print(f"E {states}")
+    print(f"E task_id={task_id} E1={job.execution_id} error={execution.error_code}")
     return job, sid
 
 
@@ -485,8 +489,16 @@ async def test_f_fencing(database: Database) -> None:
     assert states.endswith("running > succeeded") and states.count("succeeded") == 1
     async with database.session() as session:
         assert await session.scalar(select(func.count(UsageLedger.id))) == 2
+        # A count alone cannot tell which attempts were settled. Match by identity, not row order.
+        charges = {row.execution_id: row for row in await session.scalars(select(UsageLedger))}
+        assert set(charges) == {old.execution_id, current.execution_id}
+        assert all(row.task_id == current.task_id for row in charges.values())
         quota = await session.get(ProjectQuotaState, LEGACY_PROJECT_ID)
         assert quota and quota.reserved_gpus == 0
+    print(f"F task_id={current.task_id}")
+    for attempt, job in (("E1", old), ("E2", current)):
+        charge = charges[job.execution_id]
+        print(f"F {attempt}={job.execution_id} worker={job.worker_id} ledger_id={charge.id}")
     print(f"F A.accepted={old_accepted} owner={task.worker_id} B.accepted={accepted} ledger=2")
 
 
