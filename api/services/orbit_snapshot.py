@@ -290,9 +290,7 @@ def render_snapshot(
     if fake:
         quality.approximations.append("The demo backlog starts together without prior queue aging.")
     else:
-        quality.approximations.append(
-            "Backlog ready at capture. Prior waiting ages priority only."
-        )
+        quality.approximations.append("Backlog ready at capture. Prior waiting ages priority only.")
     if not fake and any(t.gpu_count and t.gpu_memory_mb == 0 for t in view.tasks):
         quality.approximations.append(
             "A zero GPU memory request means no memory floor for the typed NVIDIA request."

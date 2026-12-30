@@ -1,6 +1,12 @@
 # Mini AI Cloud
 
-## Mini AI Cloud 0.8.0 × Observatory 0.4.0
+## ORBIT 批任务调度研究
+
+Mini AI Cloud 0.9.0 提供项目快照、无副作用的影子比较、按版本切换和回滚。下载 [Observatory 0.5.0 联合包](https://github.com/shouchengzhuang-cmyk/Observatory/releases/tag/v0.5.0)，在新目录运行 `.\ORBIT.cmd demo`，即可用独立的模拟设备运行 Mini、GPU Scheduler Lab 0.5.0 和工作台。Linux 或 WSL 使用 `bash orbit.sh demo`。
+
+**已有数据库先备份并迁移至 0019，再启动新控制器。** 正式环境禁止通过 ORBIT 修改策略。见 [升级、权限、契约与回滚](docs/orbit.md)。
+
+## STORM 与 O6 · 0.8.0 / Observatory 0.4.0 起提供
 
 通过本地虚拟副本、Mini 的服务放置与 Gateway，观察同一份负载在资源竞争、故障和恢复过程中的变化。支持流式和普通请求、按请求关联证据、双策略对照及 Alibaba PAI 作业样本回放。模型响应由模拟器生成。O6 增加可选的设备采集、绑定证据和跨重启历史，硬件验证停留在 L2。真实 GPU/NPU 未验证。
 
@@ -18,7 +24,7 @@
 
 *An evidence-driven experimental control plane for reliable AI workload scheduling and model serving.*
 
-Python distribution、CLI、Compose project 与默认镜像统一使用 `mini-ai-cloud` / `mini-cloud` 身份；当前准备版本为 `0.8.0`。实际发布状态见 [Releases](https://github.com/shouchengzhuang-cmyk/Mini-AI-Cloud/releases)，发布不执行生产部署。
+Python distribution、CLI、Compose project 与默认镜像统一使用 `mini-ai-cloud` / `mini-cloud` 身份；当前准备版本为 `0.9.0`。实际发布状态见 [Releases](https://github.com/shouchengzhuang-cmyk/Mini-AI-Cloud/releases)，发布不执行生产部署。
 
 Mini AI Cloud 是一个面向 AI 工作负载控制面正确性的轻量级实验平台。它重点研究在并发调度、Worker、Pod、Controller 故障和在线请求缩容时，如何依靠 PostgreSQL 这一状态真相源、lease、execution fencing 与 reconciliation，让任务和模型服务状态收敛。
 
