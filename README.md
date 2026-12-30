@@ -1,5 +1,7 @@
 # Mini AI Cloud
 
+[源码导读 · 从一次提交到释放资源](docs/lucid.md) · 用模拟卡和隔离测试追踪分配、故障恢复与旧结果拒绝。
+
 ## ORBIT 批任务调度研究
 
 Mini AI Cloud 0.9.0 提供项目快照、无副作用的影子比较、按版本切换和回滚。下载 [Observatory 0.5.0 联合包](https://github.com/shouchengzhuang-cmyk/Observatory/releases/tag/v0.5.0)，在新目录运行 `.\ORBIT.cmd demo`，即可用独立的模拟设备运行 Mini、GPU Scheduler Lab 0.5.0 和工作台。Linux 或 WSL 使用 `bash orbit.sh demo`。

@@ -78,6 +78,8 @@ class Reaper:
         return emitted
 
     async def run_once(self) -> tuple[int, int, int]:
+        # 心跳陈旧、执行租约到期、重试到点是三个独立条件。
+        # 各段单独提交。看到 Worker 离线时任务未必已重新入队。
         async with self.database.session() as session, session.begin():
             offline = await WorkerRepository.mark_stale_offline(
                 session,

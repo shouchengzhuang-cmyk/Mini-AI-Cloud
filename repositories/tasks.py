@@ -1508,6 +1508,8 @@ class TaskRepository:
         error_code: ErrorCode | str | None = None,
         worker_session_id: uuid.UUID | None = None,
     ) -> ExecutionResult:
+        # 到期让 recover_expired 可以回收。完成能否落库取决于拿到锁时的归属。
+        # 同名 Worker 也可能已接手新一轮。旧 execution_id 不能替它提交结果。
         task = await TaskRepository.get(session, task_id, for_update=True)
         if task is None or task.worker_id != worker_id or task.execution_id != execution_id:
             return ExecutionResult(accepted=False, status=None)
