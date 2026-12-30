@@ -25,7 +25,7 @@ from models import Base
 from models.identity import Project
 from repositories.identity import ApiKeyRepository
 from scripts.observatory_demo import DemoSettings, MemoryDatabase, bootstrap, connect_queue
-from scripts.orbit_runtime import Batch
+from scripts.orbit_runtime import Batch, DemoClockError
 from storm.atlas import SOURCE, load_jobs
 
 type Row = dict[str, Any]
@@ -215,6 +215,11 @@ async def serve(root: Path) -> None:
                 except (ValueError, KeyError, TypeError):
                     emit({"status": 400, "error": "INVALID_OPERATION"})
                 except Exception as exc:
+                    if isinstance(exc, DemoClockError) or (
+                        isinstance(exc, ExceptionGroup) and exc.subgroup(DemoClockError)
+                    ):
+                        emit({"status": 503, "error": "MINI_CLOCK"})
+                        continue
                     # Never serialize a request, database statement or secret on failure.
                     emit({"status": 500, "error": "MINI_" + type(exc).__name__})
 

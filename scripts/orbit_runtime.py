@@ -5,12 +5,16 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
+import sqlite3
 import statistics
 import time
 import uuid
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from core.database import Database
 from core.enums import ACTIVE_TASK_STATUSES, FINAL_TASK_STATUSES, TaskStatus, WorkerStatus
@@ -40,7 +44,12 @@ BATCH = (
 )
 NODES = {"worker-0001": (4, 24576), "worker-0002": (4, 16384), "worker-0003": (2, 32768)}
 LEASE = 120.0
+CLOCK_GRACE_SECONDS = 5.0
 type Row = dict[str, Any]
+
+
+class DemoClockError(RuntimeError):
+    """The private database clock has not caught up with an execution's start."""
 
 
 class Batch:
@@ -52,6 +61,7 @@ class Batch:
         self.default_policy = default_policy
         self.sessions: dict[str, uuid.UUID] = {}
         self.durations: dict[str, float] = {}
+        self.clock_retries = 0
 
     async def prepare(self) -> None:
         async with self.db.session() as session, session.begin():
@@ -100,9 +110,31 @@ class Batch:
                 )
         await self.reset_queue()
 
+    async def _settle(self, write: Callable[[AsyncSession], Awaitable[None]]) -> None:
+        """A VM clock step can put SQLite's CURRENT_TIMESTAMP before a task's start."""
+        deadline = time.monotonic() + CLOCK_GRACE_SECONDS
+        while True:
+            try:
+                async with self.db.session() as session, session.begin():
+                    await write(session)
+                return
+            except IntegrityError as exc:
+                # The transaction has rolled back. Wait outside the single connection
+                # and repeat only settlement, never the runtime or a policy command.
+                if (
+                    not isinstance(exc.orig, sqlite3.IntegrityError)
+                    or str(exc.orig) != "CHECK constraint failed: ck_usage_ledger_period"
+                ):
+                    raise
+                if time.monotonic() >= deadline:
+                    raise DemoClockError from exc
+                self.clock_retries += 1
+                await asyncio.sleep(0.25)
+
     async def reset_queue(self) -> None:
         """Recover an interrupted private run through normal cancellation and settlement."""
-        async with self.db.session() as session, session.begin():
+
+        async def replace(session: AsyncSession) -> None:
             unfinished = list(
                 await session.scalars(
                     select(Task).where(
@@ -151,6 +183,8 @@ class Batch:
                 )
                 task.queue_order = index + 1
                 self.durations[str(task.id)] = delay
+
+        await self._settle(replace)
 
     async def set_available(self, name: str, available: bool) -> None:
         async with self.db.session() as session, session.begin():
@@ -210,7 +244,8 @@ class Batch:
                 )
             wait = time.perf_counter() - started
             code = await runtime.wait(handle)
-            async with self.db.session() as session, session.begin():
+
+            async def finish(session: AsyncSession) -> None:
                 outcome = await TaskRepository.finish_execution(
                     session,
                     task_id=task.id,
@@ -226,6 +261,8 @@ class Batch:
                 )
                 if not outcome.accepted or code:
                     raise RuntimeError("Execution failed or stale")
+
+            await self._settle(finish)
             return {
                 "id": task.queue_order,
                 "worker": wid,
@@ -248,6 +285,7 @@ class Batch:
 
     async def replay(self, policy: str, version: int) -> Row:
         run_id = uuid.uuid4().hex
+        self.clock_retries = 0
         scheduler = GlobalScheduler(
             self.db.session_factory,
             scheduler_id=f"orbit-{run_id}",
@@ -331,6 +369,7 @@ class Batch:
                 "submitted": len(queue),
                 "completed": len(completed),
                 "attempts": len(attempts),
+                "clock_retries": self.clock_retries,
                 "active_reservations": active,
                 "placements": sorted(completed, key=lambda r: r["id"]),
                 "metrics": {

@@ -3,12 +3,23 @@
 import sqlite3
 import uuid
 from contextlib import closing
+from contextvars import ContextVar
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from models.usage import UsageLedger
+from repositories import tasks
+from repositories.clock import database_utcnow
+from scripts import orbit_runtime
 from scripts.orbit_demo import _database, controller, trace
-from scripts.orbit_runtime import BATCH, NODES
+from scripts.orbit_runtime import BATCH, NODES, DemoClockError
+from worker.fake_runtime import FakeComputeRuntime
+from worker.runtime import RuntimeHandle
 
 
 def test_unrecognized_database_is_never_reused(tmp_path: Path) -> None:
@@ -75,3 +86,63 @@ async def test_fake_control_plane_replay_restart_and_rollback(tmp_path: Path) ->
             },
         )
         assert restored["policy"] == "spread" and restored["version"] == 2
+
+
+async def test_clock_step_rolls_back_only_settlement(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Affect the first finishing coroutine only. Other leases and the host clock stay real.
+    rewind = ContextVar("rewind", default=False)
+    wait = FakeComputeRuntime.wait
+    executions = 0
+
+    async def finish(runtime: FakeComputeRuntime, handle: RuntimeHandle) -> int:
+        nonlocal executions
+        result = await wait(runtime, handle)
+        executions += 1
+        if executions == 1:
+            rewind.set(True)
+        return result
+
+    async def clock(session: AsyncSession) -> datetime:
+        now = await database_utcnow(session)
+        if rewind.get():
+            rewind.set(False)
+            return now - timedelta(days=1)
+        return now
+
+    monkeypatch.setattr(FakeComputeRuntime, "wait", finish)
+    monkeypatch.setattr(tasks, "database_utcnow", clock)
+    async with controller(tmp_path) as demo:
+        result = await demo.command("replay", {"expected_version": 0})
+        assert result["clock_retries"] == 1
+        assert result["completed"] == executions == len(BATCH)
+        assert result["active_reservations"] == 0
+        async with demo.batch.db.session() as session:
+            assert await session.scalar(select(func.count()).select_from(UsageLedger)) == len(BATCH)
+            assert not await session.scalar(
+                select(UsageLedger.id).where(UsageLedger.finished_at < UsageLedger.started_at)
+            )
+
+
+async def test_unrelated_or_persistent_settlement_failure_stops(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attempts = 0
+    constraint = "ck_usage_ledger_nonnegative"
+
+    async def fail(session: AsyncSession) -> None:
+        nonlocal attempts
+        attempts += 1
+        error = sqlite3.IntegrityError(f"CHECK constraint failed: {constraint}")
+        raise IntegrityError(None, None, error)
+
+    async with controller(tmp_path) as demo:
+        with pytest.raises(IntegrityError):
+            await demo.batch._settle(fail)
+        assert attempts == 1
+        monkeypatch.setattr(orbit_runtime, "CLOCK_GRACE_SECONDS", 0.0)
+        constraint = "ck_usage_ledger_period"
+        with pytest.raises(DemoClockError):
+            await demo.batch._settle(fail)
+        assert attempts == 2 and demo.batch.clock_retries == 0
