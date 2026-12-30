@@ -16,7 +16,7 @@ from models.usage import UsageLedger
 from repositories import tasks
 from repositories.clock import database_utcnow
 from scripts import orbit_runtime
-from scripts.orbit_demo import _database, controller, trace
+from scripts.orbit_demo import _database, _failure, controller, trace
 from scripts.orbit_runtime import BATCH, NODES, DemoClockError
 from worker.fake_runtime import FakeComputeRuntime
 from worker.runtime import RuntimeHandle
@@ -38,6 +38,14 @@ def test_trace_is_a_stable_projection_with_relative_times() -> None:
     assert data == trace()
     assert data["trace"][0]["arrival_time"] == 0
     assert all(job["arrival_time"] >= 0 and job["duration_seconds"] > 0 for job in data["trace"])
+
+
+def test_clock_error_cannot_hide_concurrent_execution_failure() -> None:
+    clock = DemoClockError()
+    group = ExceptionGroup("parallel", [clock, ExceptionGroup("nested", [clock])])
+    mixed = ExceptionGroup("parallel", [group, RuntimeError("stale execution")])
+    assert _failure(clock) == _failure(group) == {"status": 503, "error": "MINI_CLOCK"}
+    assert _failure(mixed) == {"status": 500, "error": "MINI_ExceptionGroup"}
 
 
 async def test_fake_control_plane_replay_restart_and_rollback(tmp_path: Path) -> None:

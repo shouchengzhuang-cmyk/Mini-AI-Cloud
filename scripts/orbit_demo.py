@@ -195,6 +195,16 @@ async def controller(root: Path) -> AsyncIterator[Demo]:
                 await ApiKeyRepository.revoke(session, issued.api_key.id)
 
 
+def _failure(exc: Exception) -> Row:
+    # A clock step must not hide a concurrent execution or ownership failure.
+    if isinstance(exc, DemoClockError) or (
+        isinstance(exc, ExceptionGroup) and exc.split(DemoClockError)[1] is None
+    ):
+        return {"status": 503, "error": "MINI_CLOCK"}
+    # Never serialize a request, database statement or secret on failure.
+    return {"status": 500, "error": "MINI_" + type(exc).__name__}
+
+
 async def serve(root: Path) -> None:
     protocol = sys.stdout.buffer
 
@@ -215,13 +225,7 @@ async def serve(root: Path) -> None:
                 except (ValueError, KeyError, TypeError):
                     emit({"status": 400, "error": "INVALID_OPERATION"})
                 except Exception as exc:
-                    if isinstance(exc, DemoClockError) or (
-                        isinstance(exc, ExceptionGroup) and exc.subgroup(DemoClockError)
-                    ):
-                        emit({"status": 503, "error": "MINI_CLOCK"})
-                        continue
-                    # Never serialize a request, database statement or secret on failure.
-                    emit({"status": 500, "error": "MINI_" + type(exc).__name__})
+                    emit(_failure(exc))
 
 
 if __name__ == "__main__":
