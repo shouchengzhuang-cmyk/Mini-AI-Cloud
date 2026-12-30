@@ -49,6 +49,8 @@ class OutboxDispatcher:
                 )
                 continue
 
+            # 发送后在此处中断会让下一轮再次发出同一个 event_id。
+            # 业务事务保留待发记录。消费者仍须处理重复投递。
             async with self.database.session() as session, session.begin():
                 published = await OutboxRepository.mark_processed(session, event.id, self.owner)
             if published is not None:

@@ -109,6 +109,8 @@ def choose_placement(
 ) -> tuple[Placement | None, dict[str, RejectionReason]]:
     """Choose a deterministic placement from immutable scheduler snapshots."""
 
+    # 队列已选定任务。这里只回答“按这张快照应放哪里”。
+    # 两个调度器可以算出同一张卡。真正占用前还要由 SchedulingRepository.place 复核。
     if policy not in {"binpack", "spread"}:
         raise ValueError("policy must be 'binpack' or 'spread'")
     placements: list[Placement] = []
@@ -139,6 +141,7 @@ def choose_placement(
         placements.append(Placement(worker_id=worker.id, gpu_device_ids=device_ids, score=score))
     if not placements:
         return None, rejected
+    # 比较到第一处不同就停止。最后按编号打破平局可避免数据库返回顺序改变落点。
     placements.sort(key=lambda item: (*item.score, item.worker_id, item.gpu_device_ids))
     if ranked is not None:
         ranked.extend(placements)
