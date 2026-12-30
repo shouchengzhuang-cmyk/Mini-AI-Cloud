@@ -7,7 +7,7 @@ uv sync --locked --python 3.12
 uv run --locked pytest -qs tests/integration/test_lucid.py
 ~~~
 
-第一遍只看 A、C、F。分别找任务从哪一刻算运行、两卡任务占了哪台机器、旧结果为何不能覆盖新尝试。其余路径按问题查。[ORBIT](orbit.md) 与 [STORM](storm.md) 是两个独立实验。
+第一遍只看 A、C、F。分别找任务从哪一刻算运行、两卡任务占了哪台机器、旧结果为何不能覆盖新尝试。箭头标出建议阅读顺序，包含跨事务的步骤与并列对照的入口。其余路径按问题查。[ORBIT](orbit.md) 与 [STORM](storm.md) 是两个独立实验。
 
 ## 请求怎样变成一行任务
 
@@ -123,7 +123,7 @@ queued 不能直接跳到 succeeded。续租也能增加版本，不能要求时
 
 [`TaskRepository.finish_execution`](../repositories/tasks.py) → [`TaskRepository._session_owns_execution`](../repositories/tasks.py) → [`TaskRepository._owned_task`](../repositories/tasks.py)
 
-完成路径在锁内核对当前 Worker、execution_id 和活动状态。传入会话时再核对注册代次。新的执行已接手后，旧完成返回 accepted=False，另一些受保护写路径会抛 StaleExecutionError。
+完成路径在锁内核对当前 Worker、execution_id 和活动状态。传入会话时再核对注册代次。新的执行已接手后，旧完成返回 accepted=False。并列对照 _owned_task，另一些受保护写路径会抛 StaleExecutionError。
 
 租约到点只使任务可以被回收。若完成先拿到锁且条件仍成立，不能仅凭时间断言拒绝。围栏也不能撤回已经发生的外部副作用。
 
@@ -151,11 +151,11 @@ queued 不能直接跳到 succeeded。续租也能增加版本，不能要求时
 
 ## 谁负责转发与收尾
 
-[`GatewayService.forward`](../api/services/gateway.py) → [`GatewayService._stream_response`](../api/services/gateway.py) → [`GatewayService._close_upstream_and_finalize`](../api/services/gateway.py) → [`GatewayService._release_request_attempt`](../api/services/gateway.py)
+[`GatewayService.forward`](../api/services/gateway.py) → [`GatewayService._forward_route`](../api/services/gateway.py) → [`GatewayService._stream_response`](../api/services/gateway.py) → [`GatewayService._close_upstream_and_finalize`](../api/services/gateway.py) → [`GatewayService._finalize_request_inner`](../api/services/gateway.py) → [`GatewayService._persist_request_finalization`](../api/services/gateway.py) → [`GatewayService._release_request_attempt_inner`](../api/services/gateway.py)
 
 模型请求由 Gateway 选可用上游，再按普通响应或 SSE 事件流处理。连接、首个内容和整体有不同时间预算。下游断开也要关上游、记录结果和释放在途占用。
 
-若只在正常走到最后一个片段时归还请求，失败会使副本长时间显示忙。首个网络分块也不保证包含文字。
+流中断走 finally，关闭上游后在收尾路径调用 _release_request_attempt_inner。另一个名字相近的 _release_request_attempt 用在转发前失败并准备回退时。两条路径都要释放本次占用，已发出的内容不能靠换副本重播。
 
 网关 · 对照 [`test_gateway_downstream_send_failure_closes_upstream_and_releases_request`](../tests/unit/test_gateway.py)。在文件内搜索链接文字，先读输入和最后一条断言。
 
