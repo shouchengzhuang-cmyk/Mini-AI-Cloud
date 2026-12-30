@@ -47,6 +47,7 @@ class Permission(StrEnum):
     AUDIT_READ = "audit.read"
     WORKER_READ = "worker.read"
     WORKER_MANAGE = "worker.manage"
+    SCHEDULER_MANAGE = "scheduler.manage"
 
 
 _VIEWER_PERMISSIONS = frozenset(

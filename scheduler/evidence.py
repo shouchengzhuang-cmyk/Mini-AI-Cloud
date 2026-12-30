@@ -57,6 +57,7 @@ class DecisionSnapshot:
     truncated: bool
     request: RequestEvidence
     candidates: tuple[CandidateEvidence, ...]
+    policy_revision: int | None = None
 
 
 def _snapshot(
@@ -64,6 +65,7 @@ def _snapshot(
     workers: list[WorkerSnapshot],
     ranked: list[Placement],
     rejected: Mapping[str, object],
+    policy_revision: int | None = None,
 ) -> DecisionSnapshot:
     # Keep the winner even when the cluster exceeds our per-decision budget.
     selected = {p.worker_id: (i, p.score) for i, p in enumerate(ranked[:MAX_WORKERS], 1)}
@@ -95,6 +97,7 @@ def _snapshot(
     return DecisionSnapshot(
         captured_at=datetime.now(UTC),
         policy_version="mini.choose_placement/v1",
+        policy_revision=policy_revision,
         worker_count=len(workers),
         truncated=len(workers) > MAX_WORKERS,
         request=RequestEvidence(
@@ -224,6 +227,8 @@ class DecisionRecorder:
         workers: list[WorkerSnapshot],
         ranked: list[Placement],
         rejected: Mapping[str, object],
+        *,
+        policy_revision: int | None = None,
     ) -> None:
         """Watch only this candidate transaction, without flushing or issuing SQL."""
         try:
@@ -240,7 +245,7 @@ class DecisionRecorder:
                 transaction,
                 uuid.UUID(task.project_id),
                 uuid.UUID(task.id),
-                _snapshot(task, workers, ranked, rejected),
+                _snapshot(task, workers, ranked, rejected, policy_revision),
             )
         except Exception:
             _LOG.warning("decision observer could not attach to this attempt")

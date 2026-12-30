@@ -2955,6 +2955,385 @@
           "title": "OpenAIProxyRequest",
           "type": "object"
         },
+        "OrbitDevice": {
+          "additionalProperties": false,
+          "properties": {
+            "allocated": {
+              "title": "Allocated",
+              "type": "boolean"
+            },
+            "fake": {
+              "title": "Fake",
+              "type": "boolean"
+            },
+            "health": {
+              "title": "Health",
+              "type": "string"
+            },
+            "healthy": {
+              "title": "Healthy",
+              "type": "boolean"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "kind": {
+              "$ref": "#/components/schemas/AcceleratorKind"
+            },
+            "memory_free_mb": {
+              "anyOf": [
+                {
+                  "minimum": 0.0,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Memory Free Mb"
+            },
+            "memory_total_mb": {
+              "exclusiveMinimum": 0.0,
+              "title": "Memory Total Mb",
+              "type": "integer"
+            },
+            "model": {
+              "title": "Model",
+              "type": "string"
+            },
+            "uuid": {
+              "title": "Uuid",
+              "type": "string"
+            },
+            "vendor": {
+              "$ref": "#/components/schemas/AcceleratorVendor"
+            }
+          },
+          "required": [
+            "id",
+            "uuid",
+            "vendor",
+            "kind",
+            "model",
+            "memory_total_mb",
+            "memory_free_mb",
+            "health",
+            "healthy",
+            "allocated",
+            "fake"
+          ],
+          "title": "OrbitDevice",
+          "type": "object"
+        },
+        "OrbitSnapshot": {
+          "additionalProperties": false,
+          "properties": {
+            "captured_at": {
+              "format": "date-time",
+              "title": "Captured At",
+              "type": "string"
+            },
+            "contract_version": {
+              "const": "mini-ai-cloud.gpu-scheduler-lab/v3",
+              "default": "mini-ai-cloud.gpu-scheduler-lab/v3",
+              "title": "Contract Version",
+              "type": "string"
+            },
+            "digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Digest",
+              "type": "string"
+            },
+            "policy": {
+              "$ref": "#/components/schemas/PolicyReference"
+            },
+            "producer": {
+              "title": "Producer",
+              "type": "string"
+            },
+            "quality": {
+              "$ref": "#/components/schemas/SnapshotQuality"
+            },
+            "snapshot_id": {
+              "format": "uuid",
+              "title": "Snapshot Id",
+              "type": "string"
+            },
+            "source": {
+              "enum": [
+                "MINI",
+                "FAKE_RUNTIME"
+              ],
+              "title": "Source",
+              "type": "string"
+            },
+            "tasks": {
+              "items": {
+                "$ref": "#/components/schemas/OrbitTask"
+              },
+              "title": "Tasks",
+              "type": "array"
+            },
+            "workers": {
+              "items": {
+                "$ref": "#/components/schemas/OrbitWorker"
+              },
+              "title": "Workers",
+              "type": "array"
+            }
+          },
+          "required": [
+            "snapshot_id",
+            "captured_at",
+            "producer",
+            "source",
+            "policy",
+            "workers",
+            "tasks",
+            "quality",
+            "digest"
+          ],
+          "title": "OrbitSnapshot",
+          "type": "object"
+        },
+        "OrbitTask": {
+          "additionalProperties": false,
+          "properties": {
+            "arrival_time": {
+              "minimum": 0.0,
+              "title": "Arrival Time",
+              "type": "number"
+            },
+            "cpu_millicores": {
+              "exclusiveMinimum": 0.0,
+              "title": "Cpu Millicores",
+              "type": "integer"
+            },
+            "duration_seconds": {
+              "exclusiveMinimum": 0.0,
+              "title": "Duration Seconds",
+              "type": "number"
+            },
+            "duration_source": {
+              "enum": [
+                "demo",
+                "estimate"
+              ],
+              "title": "Duration Source",
+              "type": "string"
+            },
+            "gpu_count": {
+              "minimum": 0.0,
+              "title": "Gpu Count",
+              "type": "integer"
+            },
+            "gpu_memory_mb": {
+              "minimum": 0.0,
+              "title": "Gpu Memory Mb",
+              "type": "integer"
+            },
+            "gpu_model": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Gpu Model"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "labels": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Labels",
+              "type": "object"
+            },
+            "memory_mb": {
+              "exclusiveMinimum": 0.0,
+              "title": "Memory Mb",
+              "type": "integer"
+            },
+            "priority": {
+              "maximum": 100.0,
+              "minimum": 0.0,
+              "title": "Priority",
+              "type": "integer"
+            },
+            "project_id": {
+              "title": "Project Id",
+              "type": "string"
+            },
+            "queue_order": {
+              "minimum": 0.0,
+              "title": "Queue Order",
+              "type": "integer"
+            },
+            "queued_at": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Queued At"
+            },
+            "runtime_type": {
+              "$ref": "#/components/schemas/RuntimeType"
+            },
+            "status": {
+              "$ref": "#/components/schemas/TaskStatus"
+            },
+            "timeout_seconds": {
+              "exclusiveMinimum": 0.0,
+              "title": "Timeout Seconds",
+              "type": "integer"
+            },
+            "tolerations": {
+              "items": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "title": "Tolerations",
+              "type": "array"
+            }
+          },
+          "required": [
+            "id",
+            "project_id",
+            "status",
+            "runtime_type",
+            "cpu_millicores",
+            "memory_mb",
+            "gpu_count",
+            "gpu_memory_mb",
+            "gpu_model",
+            "labels",
+            "tolerations",
+            "priority",
+            "queue_order",
+            "queued_at",
+            "arrival_time",
+            "duration_seconds",
+            "duration_source",
+            "timeout_seconds"
+          ],
+          "title": "OrbitTask",
+          "type": "object"
+        },
+        "OrbitWorker": {
+          "additionalProperties": false,
+          "properties": {
+            "concurrency": {
+              "exclusiveMinimum": 0.0,
+              "title": "Concurrency",
+              "type": "integer"
+            },
+            "cpu_allocatable_millicores": {
+              "minimum": 0.0,
+              "title": "Cpu Allocatable Millicores",
+              "type": "integer"
+            },
+            "gpu_devices": {
+              "items": {
+                "$ref": "#/components/schemas/OrbitDevice"
+              },
+              "title": "Gpu Devices",
+              "type": "array"
+            },
+            "id": {
+              "title": "Id",
+              "type": "string"
+            },
+            "labels": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Labels",
+              "type": "object"
+            },
+            "memory_allocatable_mb": {
+              "minimum": 0.0,
+              "title": "Memory Allocatable Mb",
+              "type": "integer"
+            },
+            "overcommitted": {
+              "title": "Overcommitted",
+              "type": "boolean"
+            },
+            "reserved_cpu_millicores": {
+              "minimum": 0.0,
+              "title": "Reserved Cpu Millicores",
+              "type": "integer"
+            },
+            "reserved_memory_mb": {
+              "minimum": 0.0,
+              "title": "Reserved Memory Mb",
+              "type": "integer"
+            },
+            "running_tasks": {
+              "minimum": 0.0,
+              "title": "Running Tasks",
+              "type": "integer"
+            },
+            "runtime_types": {
+              "items": {
+                "$ref": "#/components/schemas/RuntimeType"
+              },
+              "title": "Runtime Types",
+              "type": "array"
+            },
+            "status": {
+              "$ref": "#/components/schemas/WorkerStatus"
+            },
+            "taints": {
+              "items": {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "title": "Taints",
+              "type": "array"
+            },
+            "topology": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Topology",
+              "type": "object"
+            }
+          },
+          "required": [
+            "id",
+            "status",
+            "overcommitted",
+            "runtime_types",
+            "concurrency",
+            "running_tasks",
+            "cpu_allocatable_millicores",
+            "reserved_cpu_millicores",
+            "memory_allocatable_mb",
+            "reserved_memory_mb",
+            "labels",
+            "taints",
+            "topology",
+            "gpu_devices"
+          ],
+          "title": "OrbitWorker",
+          "type": "object"
+        },
         "OutboxLagResponse": {
           "additionalProperties": false,
           "properties": {
@@ -3042,6 +3421,348 @@
             "offset"
           ],
           "title": "PaginationMeta",
+          "type": "object"
+        },
+        "PolicyApplication": {
+          "additionalProperties": false,
+          "properties": {
+            "confirm": {
+              "const": true,
+              "title": "Confirm",
+              "type": "boolean"
+            },
+            "expected_version": {
+              "exclusiveMaximum": 2147483647.0,
+              "minimum": 0.0,
+              "title": "Expected Version",
+              "type": "integer"
+            },
+            "experiment_id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "title": "Experiment Id",
+              "type": "string"
+            },
+            "policy": {
+              "$ref": "#/components/schemas/PolicyName"
+            },
+            "request_id": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            },
+            "snapshot_digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Snapshot Digest",
+              "type": "string"
+            }
+          },
+          "required": [
+            "expected_version",
+            "experiment_id",
+            "snapshot_digest",
+            "request_id",
+            "policy",
+            "confirm"
+          ],
+          "title": "PolicyApplication",
+          "type": "object"
+        },
+        "PolicyName": {
+          "enum": [
+            "binpack",
+            "spread"
+          ],
+          "type": "string"
+        },
+        "PolicyPreview": {
+          "additionalProperties": false,
+          "properties": {
+            "candidate": {
+              "$ref": "#/components/schemas/PolicyName"
+            },
+            "current": {
+              "$ref": "#/components/schemas/PolicyName"
+            },
+            "scope": {
+              "default": "project.global.batch.single-worker",
+              "title": "Scope",
+              "type": "string"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "current",
+            "candidate",
+            "version"
+          ],
+          "title": "PolicyPreview",
+          "type": "object"
+        },
+        "PolicyProposal": {
+          "additionalProperties": false,
+          "properties": {
+            "confirm": {
+              "const": false,
+              "title": "Confirm",
+              "type": "boolean"
+            },
+            "expected_version": {
+              "exclusiveMaximum": 2147483647.0,
+              "minimum": 0.0,
+              "title": "Expected Version",
+              "type": "integer"
+            },
+            "experiment_id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "title": "Experiment Id",
+              "type": "string"
+            },
+            "policy": {
+              "$ref": "#/components/schemas/PolicyName"
+            },
+            "request_id": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            },
+            "snapshot_digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Snapshot Digest",
+              "type": "string"
+            }
+          },
+          "required": [
+            "expected_version",
+            "experiment_id",
+            "snapshot_digest",
+            "request_id",
+            "policy",
+            "confirm"
+          ],
+          "title": "PolicyProposal",
+          "type": "object"
+        },
+        "PolicyReference": {
+          "additionalProperties": false,
+          "properties": {
+            "aging_interval_seconds": {
+              "minimum": 1.0,
+              "title": "Aging Interval Seconds",
+              "type": "integer"
+            },
+            "mode": {
+              "enum": [
+                "global",
+                "pull"
+              ],
+              "title": "Mode",
+              "type": "string"
+            },
+            "policy": {
+              "$ref": "#/components/schemas/PolicyName"
+            },
+            "version": {
+              "minimum": 0.0,
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "policy",
+            "version",
+            "mode",
+            "aging_interval_seconds"
+          ],
+          "title": "PolicyReference",
+          "type": "object"
+        },
+        "PolicyRevision": {
+          "additionalProperties": false,
+          "properties": {
+            "created_at": {
+              "format": "date-time",
+              "title": "Created At",
+              "type": "string"
+            },
+            "experiment_id": {
+              "title": "Experiment Id",
+              "type": "string"
+            },
+            "operation": {
+              "enum": [
+                "apply",
+                "rollback"
+              ],
+              "title": "Operation",
+              "type": "string"
+            },
+            "policy": {
+              "$ref": "#/components/schemas/PolicyName"
+            },
+            "previous_policy": {
+              "$ref": "#/components/schemas/PolicyName"
+            },
+            "request_id": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            },
+            "snapshot_digest": {
+              "title": "Snapshot Digest",
+              "type": "string"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "version",
+            "policy",
+            "previous_policy",
+            "operation",
+            "request_id",
+            "experiment_id",
+            "snapshot_digest",
+            "created_at"
+          ],
+          "title": "PolicyRevision",
+          "type": "object"
+        },
+        "PolicyRollback": {
+          "additionalProperties": false,
+          "properties": {
+            "confirm": {
+              "const": true,
+              "title": "Confirm",
+              "type": "boolean"
+            },
+            "expected_version": {
+              "exclusiveMaximum": 2147483647.0,
+              "minimum": 0.0,
+              "title": "Expected Version",
+              "type": "integer"
+            },
+            "experiment_id": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$",
+              "title": "Experiment Id",
+              "type": "string"
+            },
+            "request_id": {
+              "format": "uuid",
+              "title": "Request Id",
+              "type": "string"
+            },
+            "snapshot_digest": {
+              "pattern": "^[0-9a-f]{64}$",
+              "title": "Snapshot Digest",
+              "type": "string"
+            }
+          },
+          "required": [
+            "expected_version",
+            "experiment_id",
+            "snapshot_digest",
+            "request_id",
+            "confirm"
+          ],
+          "title": "PolicyRollback",
+          "type": "object"
+        },
+        "PolicyShadow": {
+          "additionalProperties": false,
+          "properties": {
+            "candidate": {
+              "$ref": "#/components/schemas/PolicyName"
+            },
+            "current": {
+              "$ref": "#/components/schemas/PolicyName"
+            },
+            "decisions": {
+              "items": {
+                "$ref": "#/components/schemas/ShadowDecision"
+              },
+              "title": "Decisions",
+              "type": "array"
+            },
+            "evidence_kind": {
+              "const": "SHADOW",
+              "default": "SHADOW",
+              "title": "Evidence Kind",
+              "type": "string"
+            },
+            "scope": {
+              "default": "project.global.batch.single-worker",
+              "title": "Scope",
+              "type": "string"
+            },
+            "version": {
+              "title": "Version",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "current",
+            "candidate",
+            "version",
+            "decisions"
+          ],
+          "title": "PolicyShadow",
+          "type": "object"
+        },
+        "PolicyState": {
+          "additionalProperties": false,
+          "properties": {
+            "aging_interval_seconds": {
+              "minimum": 1.0,
+              "title": "Aging Interval Seconds",
+              "type": "integer"
+            },
+            "history": {
+              "items": {
+                "$ref": "#/components/schemas/PolicyRevision"
+              },
+              "title": "History",
+              "type": "array"
+            },
+            "mode": {
+              "enum": [
+                "global",
+                "pull"
+              ],
+              "title": "Mode",
+              "type": "string"
+            },
+            "policy": {
+              "$ref": "#/components/schemas/PolicyName"
+            },
+            "scope": {
+              "default": "project.global.batch.single-worker",
+              "title": "Scope",
+              "type": "string"
+            },
+            "version": {
+              "minimum": 0.0,
+              "title": "Version",
+              "type": "integer"
+            },
+            "writable": {
+              "title": "Writable",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "policy",
+            "version",
+            "mode",
+            "aging_interval_seconds",
+            "writable",
+            "history"
+          ],
+          "title": "PolicyState",
           "type": "object"
         },
         "PrincipalKind": {
@@ -5718,6 +6439,96 @@
             "replica_gpu_seconds"
           ],
           "title": "ServingUsageResponse",
+          "type": "object"
+        },
+        "ShadowDecision": {
+          "additionalProperties": false,
+          "properties": {
+            "candidate_gpu_device_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Candidate Gpu Device Ids",
+              "type": "array"
+            },
+            "candidate_worker": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Candidate Worker"
+            },
+            "current_gpu_device_ids": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Current Gpu Device Ids",
+              "type": "array"
+            },
+            "current_worker": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Current Worker"
+            },
+            "rejected": {
+              "additionalProperties": {
+                "type": "string"
+              },
+              "title": "Rejected",
+              "type": "object"
+            },
+            "task_id": {
+              "title": "Task Id",
+              "type": "string"
+            }
+          },
+          "required": [
+            "task_id",
+            "current_worker",
+            "candidate_worker",
+            "current_gpu_device_ids",
+            "candidate_gpu_device_ids",
+            "rejected"
+          ],
+          "title": "ShadowDecision",
+          "type": "object"
+        },
+        "SnapshotQuality": {
+          "additionalProperties": false,
+          "properties": {
+            "approximations": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Approximations",
+              "type": "array"
+            },
+            "filtered": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Filtered",
+              "type": "array"
+            },
+            "missing": {
+              "items": {
+                "type": "string"
+              },
+              "title": "Missing",
+              "type": "array"
+            }
+          },
+          "title": "SnapshotQuality",
           "type": "object"
         },
         "StuckTaskResponse": {
@@ -10786,6 +11597,1367 @@
           "summary": "Bootstrap",
           "tags": [
             "identity"
+          ]
+        }
+      },
+      "/api/v1/orbit/policy": {
+        "get": {
+          "description": "Return the project's policy and its latest 100 committed changes, newest first.",
+          "operationId": "project_policy_api_v1_orbit_policy_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/PolicyState"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "400": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Malformed or unsupported request"
+            },
+            "401": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Authentication required"
+            },
+            "403": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Insufficient permission"
+            },
+            "404": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Resource not found in the authenticated scope"
+            },
+            "409": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "State or idempotency conflict"
+            },
+            "413": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Request body exceeds the configured limit"
+            },
+            "429": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Rate limit exceeded"
+            },
+            "500": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Unexpected server error"
+            },
+            "503": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Required backend is unavailable"
+            }
+          },
+          "security": [
+            {
+              "BearerApiKey": []
+            },
+            {
+              "ApiKeyHeader": []
+            }
+          ],
+          "summary": "Project Policy",
+          "tags": [
+            "orbit"
+          ]
+        }
+      },
+      "/api/v1/orbit/policy/apply": {
+        "post": {
+          "description": "Confirm a policy change for future decisions of this project only.",
+          "operationId": "apply_policy_api_v1_orbit_policy_apply_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyApplication"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/PolicyRevision"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "400": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Malformed or unsupported request"
+            },
+            "401": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Authentication required"
+            },
+            "403": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Insufficient permission"
+            },
+            "404": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Resource not found in the authenticated scope"
+            },
+            "409": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "State or idempotency conflict"
+            },
+            "413": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Request body exceeds the configured limit"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            },
+            "429": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Rate limit exceeded"
+            },
+            "500": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Unexpected server error"
+            },
+            "503": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Required backend is unavailable"
+            }
+          },
+          "security": [
+            {
+              "BearerApiKey": []
+            },
+            {
+              "ApiKeyHeader": []
+            }
+          ],
+          "summary": "Apply Policy",
+          "tags": [
+            "orbit"
+          ]
+        }
+      },
+      "/api/v1/orbit/policy/preview": {
+        "post": {
+          "description": "Validate a proposal and show its diff without changing the policy.",
+          "operationId": "preview_policy_api_v1_orbit_policy_preview_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyProposal"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/PolicyPreview"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "400": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Malformed or unsupported request"
+            },
+            "401": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Authentication required"
+            },
+            "403": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Insufficient permission"
+            },
+            "404": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Resource not found in the authenticated scope"
+            },
+            "409": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "State or idempotency conflict"
+            },
+            "413": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Request body exceeds the configured limit"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            },
+            "429": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Rate limit exceeded"
+            },
+            "500": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Unexpected server error"
+            },
+            "503": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Required backend is unavailable"
+            }
+          },
+          "security": [
+            {
+              "BearerApiKey": []
+            },
+            {
+              "ApiKeyHeader": []
+            }
+          ],
+          "summary": "Preview Policy",
+          "tags": [
+            "orbit"
+          ]
+        }
+      },
+      "/api/v1/orbit/policy/rollback": {
+        "post": {
+          "description": "Restore the previous policy as a new revision, even when the lab is unavailable.",
+          "operationId": "rollback_policy_api_v1_orbit_policy_rollback_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyRollback"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/PolicyRevision"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "400": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Malformed or unsupported request"
+            },
+            "401": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Authentication required"
+            },
+            "403": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Insufficient permission"
+            },
+            "404": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Resource not found in the authenticated scope"
+            },
+            "409": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "State or idempotency conflict"
+            },
+            "413": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Request body exceeds the configured limit"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            },
+            "429": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Rate limit exceeded"
+            },
+            "500": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Unexpected server error"
+            },
+            "503": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Required backend is unavailable"
+            }
+          },
+          "security": [
+            {
+              "BearerApiKey": []
+            },
+            {
+              "ApiKeyHeader": []
+            }
+          ],
+          "summary": "Rollback Policy",
+          "tags": [
+            "orbit"
+          ]
+        }
+      },
+      "/api/v1/orbit/policy/shadow": {
+        "post": {
+          "description": "Compare the current and proposed ranking independently for each queued task.",
+          "operationId": "shadow_policy_api_v1_orbit_policy_shadow_post",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PolicyProposal"
+                }
+              }
+            },
+            "required": true
+          },
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/PolicyShadow"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "400": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Malformed or unsupported request"
+            },
+            "401": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Authentication required"
+            },
+            "403": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Insufficient permission"
+            },
+            "404": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Resource not found in the authenticated scope"
+            },
+            "409": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "State or idempotency conflict"
+            },
+            "413": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Request body exceeds the configured limit"
+            },
+            "422": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/HTTPValidationError"
+                  }
+                }
+              },
+              "description": "Validation Error"
+            },
+            "429": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Rate limit exceeded"
+            },
+            "500": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Unexpected server error"
+            },
+            "503": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Required backend is unavailable"
+            }
+          },
+          "security": [
+            {
+              "BearerApiKey": []
+            },
+            {
+              "ApiKeyHeader": []
+            }
+          ],
+          "summary": "Shadow Policy",
+          "tags": [
+            "orbit"
+          ]
+        }
+      },
+      "/api/v1/orbit/snapshot": {
+        "get": {
+          "description": "Export a consistent project queue and physical inventory without changing either.",
+          "operationId": "project_snapshot_api_v1_orbit_snapshot_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/OrbitSnapshot"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "400": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Malformed or unsupported request"
+            },
+            "401": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Authentication required"
+            },
+            "403": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Insufficient permission"
+            },
+            "404": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Resource not found in the authenticated scope"
+            },
+            "409": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "State or idempotency conflict"
+            },
+            "413": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Request body exceeds the configured limit"
+            },
+            "429": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Rate limit exceeded"
+            },
+            "500": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Unexpected server error"
+            },
+            "503": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Required backend is unavailable"
+            }
+          },
+          "security": [
+            {
+              "BearerApiKey": []
+            },
+            {
+              "ApiKeyHeader": []
+            }
+          ],
+          "summary": "Project Snapshot",
+          "tags": [
+            "orbit"
+          ]
+        }
+      },
+      "/api/v1/orbit/snapshot/fake": {
+        "get": {
+          "description": "Only explicitly isolated test applications can export fake accelerator state.",
+          "operationId": "demo_snapshot_api_v1_orbit_snapshot_fake_get",
+          "responses": {
+            "200": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "$ref": "#/components/schemas/OrbitSnapshot"
+                  }
+                }
+              },
+              "description": "Successful Response"
+            },
+            "400": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Malformed or unsupported request"
+            },
+            "401": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Authentication required"
+            },
+            "403": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Insufficient permission"
+            },
+            "404": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Resource not found in the authenticated scope"
+            },
+            "409": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "State or idempotency conflict"
+            },
+            "413": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Request body exceeds the configured limit"
+            },
+            "429": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Rate limit exceeded"
+            },
+            "500": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Unexpected server error"
+            },
+            "503": {
+              "content": {
+                "application/json": {
+                  "example": {
+                    "error": {
+                      "code": "RESOURCE_NOT_FOUND",
+                      "message": "Resource not found",
+                      "request_id": "018f6f32-babc-7d00-8000-000000000001"
+                    }
+                  },
+                  "schema": {
+                    "$ref": "#/components/schemas/ErrorResponse"
+                  }
+                }
+              },
+              "description": "Required backend is unavailable"
+            }
+          },
+          "security": [
+            {
+              "BearerApiKey": []
+            },
+            {
+              "ApiKeyHeader": []
+            }
+          ],
+          "summary": "Demo Snapshot",
+          "tags": [
+            "orbit"
           ]
         }
       },

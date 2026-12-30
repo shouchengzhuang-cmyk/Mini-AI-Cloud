@@ -26,6 +26,7 @@ from api.routes import (
     identity,
     job_groups,
     model_variants,
+    orbit,
     registry,
     services,
     system,
@@ -372,6 +373,7 @@ def create_app(
 
     app.include_router(system.router)
     app.include_router(admin.router)
+    app.include_router(orbit.router)
     app.include_router(identity.router)
     app.include_router(tasks.router)
     app.include_router(task_artifacts.router)

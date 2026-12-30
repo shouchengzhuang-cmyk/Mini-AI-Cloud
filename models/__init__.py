@@ -26,6 +26,7 @@ from models.scheduling import (
     PreemptionPlan,
     ReservationGPUDevice,
     ResourceReservation,
+    SchedulerPolicyRevision,
 )
 from models.service import ModelService, ServiceReplica
 from models.task import Task, TaskEvent, TaskLog
@@ -67,6 +68,7 @@ __all__ = [
     "RegisteredModel",
     "ReservationGPUDevice",
     "ResourceReservation",
+    "SchedulerPolicyRevision",
     "Secret",
     "SecretVersion",
     "ServiceReplica",

@@ -36,6 +36,7 @@ admin_app = typer.Typer(no_args_is_help=True, help="Run admin diagnostics and sa
 worker_app = typer.Typer(no_args_is_help=True, help="Inspect and manage compute workers.")
 demo_app = typer.Typer(no_args_is_help=True, help="Run evidence-producing hero scenarios.")
 evidence_app = typer.Typer(no_args_is_help=True, help="Collect commit-bound evidence bundles.")
+orbit_app = typer.Typer(no_args_is_help=True, help="Inspect project batch scheduling research.")
 app.add_typer(auth_app, name="auth")
 app.add_typer(project_app, name="project")
 app.add_typer(task_app, name="task")
@@ -44,6 +45,7 @@ app.add_typer(admin_app, name="admin")
 app.add_typer(worker_app, name="worker")
 app.add_typer(demo_app, name="demo")
 app.add_typer(evidence_app, name="evidence")
+app.add_typer(orbit_app, name="orbit")
 
 
 class CLIConfigError(RuntimeError):
@@ -231,6 +233,41 @@ def _tighten_windows_acl(path: Path) -> bool:
     except OSError:
         return False
     return result.returncode == 0
+
+
+@orbit_app.command("snapshot")
+def orbit_snapshot(
+    output: Annotated[Path, typer.Option("--output", dir_okay=False)],
+    fake: Annotated[bool, typer.Option("--fake", help="Use the isolated demo inventory.")] = False,
+) -> None:
+    """Save a project-scoped v3 export to a new JSON file using the configured API key."""
+    from api.schemas.orbit import OrbitSnapshot
+
+    try:
+        payload = _request(
+            "GET", "/api/v1/orbit/snapshot/fake" if fake else "/api/v1/orbit/snapshot"
+        )
+        snapshot = OrbitSnapshot.model_validate(payload)
+        if (
+            snapshot.source != ("FAKE_RUNTIME" if fake else "MINI")
+            or snapshot.digest != snapshot.content_digest()
+        ):
+            raise ValueError("Unexpected snapshot source or digest")
+        with output.open("x", encoding="utf-8") as stream:
+            stream.write(snapshot.model_dump_json(indent=2) + "\n")
+    except ValueError as exc:
+        typer.echo("The API did not return a valid ORBIT snapshot", err=True)
+        raise typer.Exit(1) from exc
+    except OSError as exc:
+        typer.echo(f"Cannot create snapshot file: {exc}", err=True)
+        raise typer.Exit(1) from exc
+    typer.echo(f"{snapshot.source} {snapshot.digest}  {output}")
+
+
+@orbit_app.command("policy")
+def orbit_policy() -> None:
+    """Inspect the active project policy, its scope and committed revisions."""
+    _print_json(_request("GET", "/api/v1/orbit/policy"))
 
 
 @auth_app.command("login")

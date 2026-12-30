@@ -10,12 +10,14 @@ from core.enums import (
     AcceleratorSelectionPolicy,
     AcceleratorVendor,
     RuntimeType,
+    WorkloadType,
 )
 from core.logging import get_logger
 from core.metrics import SCHEDULER_ATTEMPTS, SCHEDULING_ATTEMPTS
 from core.runtime_profiles import RuntimeProfileCatalog
 from repositories.admission import AdmissionRepository, BatchAdmissionSnapshot
 from repositories.quotas import QuotaExceededError
+from repositories.scheduler_policy import latest_revision
 from repositories.scheduling import PlacementConflict, PreemptionContention, SchedulingRepository
 from scheduler.admission import AdmissionRequest
 from scheduler.evidence import DecisionRecorder
@@ -102,6 +104,7 @@ class GlobalScheduler:
                 task_id = candidate.task.id
                 excluded_task_ids.add(task_id)
                 effective_priority_value = candidate.effective_priority
+                policy = self._policy
                 admission: BatchAdmissionSnapshot | None = None
                 rejected: Mapping[str, object]
                 if (
@@ -147,13 +150,26 @@ class GlobalScheduler:
                             for item in result.summary
                         }
                 else:
+                    # Switch at the read for this candidate. An in-flight decision keeps
+                    # its own revision until the placement transaction completes.
+                    revision: int | None = None
+                    if candidate.task.workload_type == WorkloadType.BATCH_JOB:
+                        current = await latest_revision(session, candidate.task.project_id)
+                        revision = current.version if current else 0
+                        if current is not None:
+                            policy = current.policy
                     ranked: list[Placement] | None = [] if self._decision_recorder else None
                     placement, rejected = choose_placement(
-                        candidate.snapshot, workers, policy=self._policy, ranked=ranked
+                        candidate.snapshot, workers, policy=policy, ranked=ranked
                     )
                     if self._decision_recorder is not None and ranked is not None:
                         self._decision_recorder.observe(
-                            session, candidate.snapshot, workers, ranked, rejected
+                            session,
+                            candidate.snapshot,
+                            workers,
+                            ranked,
+                            rejected,
+                            policy_revision=revision,
                         )
                 if placement is None:
                     reason = _admission_reason(rejected)
@@ -199,7 +215,7 @@ class GlobalScheduler:
                         task_id=task_id,
                         scheduler_id=self._scheduler_id,
                         worker_id=worker_id,
-                        policy=self._policy,
+                        policy=policy,
                         outcome=outcome,
                         reason=reason,
                         effective_priority_value=effective_priority_value,
@@ -237,7 +253,7 @@ class GlobalScheduler:
                         task_id=task_id,
                         scheduler_id=self._scheduler_id,
                         worker_id=placement.worker_id,
-                        policy=self._policy,
+                        policy=policy,
                         outcome="rejected",
                         reason=reason,
                         effective_priority_value=effective_priority_value,
@@ -259,7 +275,7 @@ class GlobalScheduler:
                         task_id=task_id,
                         scheduler_id=self._scheduler_id,
                         worker_id=placement.worker_id,
-                        policy=self._policy,
+                        policy=policy,
                         outcome="conflict",
                         reason=reason,
                         effective_priority_value=effective_priority_value,
@@ -276,7 +292,7 @@ class GlobalScheduler:
                     task_id=task.id,
                     scheduler_id=self._scheduler_id,
                     worker_id=placement.worker_id,
-                    policy=self._policy,
+                    policy=policy,
                     outcome="placed",
                     reason=None,
                     effective_priority_value=effective_priority_value,
